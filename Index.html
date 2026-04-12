@@ -1,0 +1,560 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <title>LME 시세 분석 대시보드</title>
+  
+  <style>
+    :root {
+      --bg-body: #0f172a; var(--bg-body);
+      --bg-card: #1e293b; var(--bg-card);
+      --text-main: #f8fafc; var(--text-main);
+      --text-sub: #94a3b8; var(--text-sub);
+      --border-line: #334155; var(--border-line);
+      --accent-color: #38bdf8; var(--accent-color);
+      --chart-grid: rgba(255, 255, 255, 0.05); var(--chart-grid);
+    }
+    [data-theme="white"] {
+      --bg-body: #f3f4f6; --bg-card: #ffffff; --text-main: #111827;
+      --text-sub: #6b7280; --border-line: #e5e7eb; --accent-color: #0284c7;
+      --chart-grid: rgba(0, 0, 0, 0.05);
+    }
+    [data-theme="blue"] {
+      --bg-body: #f0f9ff; --bg-card: #ffffff; --text-main: #0f172a;
+      --text-sub: #3b82f6; --border-line: #bae6fd; --accent-color: #2563eb;
+      --chart-grid: rgba(59, 130, 246, 0.1);
+    }
+
+    body { background-color: var(--bg-body); color: var(--text-main); font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; transition: background-color 0.3s ease; }
+    .card { background-color: var(--bg-card); border: 1px solid var(--border-line); transition: all 0.3s ease; }
+    .text-theme-sub { color: var(--text-sub); }
+    .text-theme-accent { color: var(--accent-color); }
+    .border-theme { border-color: var(--border-line); }
+    .bg-theme-card { background-color: var(--bg-card); }
+    .neon-text { text-shadow: 0 0 5px var(--accent-color); opacity: 0.8; }
+    .btn { transition: all 0.2s; }
+    .btn:hover { transform: translateY(-1px); }
+    .custom-scrollbar::-webkit-scrollbar { height: 8px; width: 8px; }
+    .custom-scrollbar::-webkit-scrollbar-track { background: var(--bg-body); border-radius: 4px; }
+    .custom-scrollbar::-webkit-scrollbar-thumb { background: var(--border-line); border-radius: 4px; }
+  </style>
+
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: { extend: { colors: { t_body: 'var(--bg-body)', t_card: 'var(--bg-card)', t_main: 'var(--text-main)', t_sub: 'var(--text-sub)', t_border: 'var(--border-line)', t_accent: 'var(--accent-color)' } } }
+    }
+  </script>
+  <!-- Chart.js 및 SheetJS(엑셀) -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+</head>
+<body class="p-4 md:p-8 min-h-screen" data-theme="black">
+  <div class="max-w-7xl mx-auto space-y-8">
+    
+    <header class="flex flex-col md:flex-row justify-between items-center card p-6 rounded-2xl shadow-lg">
+      <div class="mb-4 md:mb-0">
+        <h1 class="text-3xl font-bold text-t_accent neon-text">LME 시세 분석 대시보드</h1>
+        <p class="text-t_sub mt-1">AI 다중 예측 모델, 상관성 해석 알고리즘 탑재</p>
+      </div>
+      <div class="flex flex-wrap items-center gap-3">
+        <select onchange="changeTheme(this.value)" class="bg-t_card text-t_main border border-t_border rounded-lg px-3 py-2 cursor-pointer focus:outline-none focus:ring-2 focus:ring-t_accent shadow-sm">
+          <option value="black">🌙 Black Theme</option>
+          <option value="white">☀️ White Theme</option>
+          <option value="blue">🌊 Light Blue Theme</option>
+        </select>
+        <button onclick="toggleModal()" class="btn border border-t_border text-t_sub hover:text-t_main font-bold py-2 px-4 rounded-xl shadow-sm">❔ 도움말</button>
+        <button onclick="loadData()" class="btn bg-t_accent hover:opacity-80 text-white font-bold py-2 px-5 rounded-xl shadow-lg">데이터 새로고침</button>
+      </div>
+    </header>
+
+    <div id="helpModal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-sm transition-opacity">
+      <div class="card p-6 md:p-8 rounded-2xl max-w-2xl w-full shadow-2xl relative max-h-[90vh] overflow-y-auto">
+        <div class="flex justify-between items-center mb-5 border-b border-t_border pb-3">
+          <h2 class="text-2xl font-bold text-t_main">📘 LME 대시보드 가이드</h2>
+          <button onclick="toggleModal()" class="text-t_sub hover:text-rose-500 text-2xl font-bold">&times;</button>
+        </div>
+        <div class="space-y-4 text-t_sub text-sm md:text-base leading-relaxed">
+          <p><strong class="text-t_accent">🔹 다중 트렌드 및 AI 가격 예측</strong><br/>
+          셀렉트 박스에서 원하는 회귀 예측 모델(선형/이동평균/지수평활 등)을 선택해 추세를 점선으로 확인합니다. 고단가/저단가 금속을 함께 클릭하면 Y축(Dual)을 나눕니다.</p>
+          <p><strong class="text-t_accent">🔹 스마트 상관성 진단</strong><br/>
+          1:1 진단 차트 하단에는 피어슨 상관계수(r) 기반의 자동 통계 해석 코멘트가 실시간으로 달립니다.</p>
+          <p class="mt-6 border-t border-t_border pt-4 text-center">우측 상단 <strong>X</strong>를 눌러 닫기</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- 로딩 스피너 -->
+    <div id="loading" class="text-center py-20 flex flex-col items-center justify-center">
+      <div class="animate-spin rounded-full h-12 w-12 border-t-4 border-b-4 border-t_accent"></div>
+      <p class="mt-4 text-t_sub font-medium tracking-wide animate-pulse">LME 창고에서 데이터를 가져오는 중...</p>
+    </div>
+
+    <!-- 변동성 리포트 -->
+    <section id="volatility-section" class="hidden space-y-4 animate-fade-in">
+      <h2 class="text-xl font-semibold text-t_main flex items-center gap-2"><span class="text-t_accent">📊</span> 변동성 리뷰 리포트</h2>
+      <div id="cards-container" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6"></div>
+    </section>
+
+    <!-- 차트 구역 -->
+    <div id="charts-section" class="hidden grid grid-cols-1 gap-8 animate-fade-in">
+      
+      <!-- 통합 트렌드 모니터 -->
+      <section class="card p-6 rounded-2xl shadow-xl">
+        <div class="flex flex-col lg:flex-row justify-between items-start lg:items-center mb-6 gap-4 border-b border-t_border pb-4">
+          <div class="space-y-3 flex-1 w-full">
+            <div class="flex flex-col md:flex-row justify-between md:items-center w-full gap-3">
+              <h2 class="text-xl font-semibold text-t_main">📈 통합 트렌드 모니터 <span class="text-sm font-normal text-t_accent border border-t_accent/30 bg-t_accent/10 px-2 py-0.5 rounded ml-2">AI 포캐스팅 연동</span></h2>
+              
+              <!-- 예측 모델 및 기간 선택 콤보박스 -->
+              <div class="flex flex-wrap gap-2">
+                <select id="forecastModel" onchange="drawTrendChart()" class="bg-t_card text-t_main border border-t_border rounded-lg px-2 py-1.5 outline-none cursor-pointer text-sm shadow-sm font-medium">
+                  <option value="lr" selected>선형 회귀 (Linear Req)</option>
+                  <option value="ma">적응형 이동평균 (Moving Avg)</option>
+                  <option value="des">이중 지수평활 (Double Exp)</option>
+                  <option value="tes">삼중 지수평활 (Triple Exp)</option>
+                </select>
+                <select id="trendRange" onchange="drawTrendChart()" class="bg-t_card text-t_main border border-t_border rounded-lg px-2 py-1.5 outline-none cursor-pointer text-sm shadow-sm font-medium">
+                  <option value="14">최근 2주</option>
+                  <option value="30" selected>최근 1개월</option>
+                  <option value="60">최근 2개월</option>
+                  <option value="99">전체 기록</option>
+                </select>
+              </div>
+            </div>
+            
+            <!-- 체크박스 리스트 -->
+            <div id="metal-checkboxes" class="flex flex-wrap gap-3 mt-2"></div>
+          </div>
+        </div>
+        <div class="relative h-[400px]">
+          <canvas id="trendChart"></canvas>
+        </div>
+      </section>
+
+      <!-- 상관성 & 데이터 표 섹션 (2컬럼) -->
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-8">
+        <section class="card p-6 rounded-2xl shadow-xl flex flex-col">
+          <div class="flex justify-between items-center mb-6 border-b border-t_border pb-4">
+            <h2 class="text-xl font-semibold text-t_main">🔗 1:1 진단 (Dual Axis)</h2>
+            <div class="flex items-center gap-2">
+              <select id="corrMeta1" onchange="drawCorrChart()" class="bg-t_card text-t_main border border-t_border rounded-lg px-2 py-1 outline-none cursor-pointer text-sm"></select>
+              <span class="text-t_sub font-bold text-xs">VS</span>
+              <select id="corrMeta2" onchange="drawCorrChart()" class="bg-t_card text-t_main border border-t_border rounded-lg px-2 py-1 outline-none cursor-pointer text-sm"></select>
+            </div>
+          </div>
+          <div class="relative h-56">
+            <canvas id="corrChart"></canvas>
+          </div>
+          <!-- 피어슨 상관계수 해석 (Phase 2 보완요청 반영) -->
+          <div id="corr-interpretation" class="mt-4 p-4 bg-t_accent/10 rounded-lg border border-t_accent/30 text-t_main text-sm font-medium leading-relaxed">
+            <!-- JS 렌더링 -->
+          </div>
+        </section>
+
+        <section class="card p-6 rounded-2xl shadow-xl flex flex-col">
+          <div class="flex justify-between items-center mb-4 border-b border-t_border pb-4">
+            <h2 class="text-xl font-semibold text-t_main">🗄️ Raw Data Table</h2>
+            <button onclick="downloadExcel()" class="btn bg-green-600 hover:bg-green-500 text-white font-bold py-1.5 px-4 rounded-lg text-sm flex items-center gap-2">
+              <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path></svg>
+              Excel 다운로드
+            </button>
+          </div>
+          <div class="flex-1 overflow-auto custom-scrollbar border border-t_border rounded-lg bg-black/5" style="max-height: 280px;">
+            <table class="w-full text-sm text-t_sub text-center whitespace-nowrap">
+              <thead class="bg-t_card text-t_main sticky top-0 shadow text-xs">
+                <tr id="dt-head"></tr>
+              </thead>
+              <tbody id="dt-body" class="divide-y divide-t_border text-xs"></tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+
+    </div>
+  </div>
+
+  <script>
+    let globalData = null; 
+    let allDatesArray = [];
+    let activeMetals = new Set();
+    
+    const COLORS = {
+      '구리': '#f97316', '납': '#94a3b8', '아연': '#eab308', 
+      '니켈': '#22d3ee', '알루미늄 합금': '#a3a3a3', '주석': '#8b5cf6'
+    };
+    
+    let trendChartInstance = null;
+    let corrChartInstance = null;
+
+    Chart.defaults.font.family = "'Segoe UI', Tahoma, Geneva, Verdana, sans-serif";
+    Chart.defaults.color = '#94a3b8';
+
+    function toggleModal() { document.getElementById('helpModal').classList.toggle('hidden'); }
+
+    function changeTheme(themeValue) {
+      document.body.setAttribute('data-theme', themeValue);
+      setTimeout(() => {
+        const rootStyle = getComputedStyle(document.body);
+        Chart.defaults.color = rootStyle.getPropertyValue('--text-sub').trim() || '#94a3b8';
+        Chart.defaults.scale.grid.color = rootStyle.getPropertyValue('--chart-grid').trim() || 'rgba(0,0,0,0.1)';
+        if (trendChartInstance) trendChartInstance.update();
+        if (corrChartInstance) corrChartInstance.update();
+      }, 10);
+    }
+
+    function loadData() {
+      document.getElementById('loading').classList.remove('hidden');
+      document.getElementById('volatility-section').classList.add('hidden');
+      document.getElementById('charts-section').classList.add('hidden');
+
+      if (typeof google !== 'undefined' && google.script) {
+        google.script.run.withSuccessHandler(processData).withFailureHandler(e => { alert("데이터 오류: " + e); }).getDashboardData();
+      } else {
+        setTimeout(() => { alert("로컬 전용 - IDE 내장 미리보기 화면입니다."); }, 500);
+      }
+    }
+
+    function processData(jsonStr) {
+      const parsed = JSON.parse(jsonStr);
+      if (parsed.error) {
+        alert(parsed.error);
+        if(!globalData) return; 
+      } else {
+        for (const item in parsed) { parsed[item].sort((a,b) => new Date(a.date) - new Date(b.date)); }
+        globalData = parsed;
+        activeMetals = new Set(Object.keys(globalData));
+      }
+      
+      const keys = Object.keys(globalData);
+      if(keys.length > 0) allDatesArray = globalData[keys[0]].map(d => d.date);
+
+      buildTable();
+      populateSelects();
+      renderCheckboxes();
+      renderCards();
+      drawTrendChart();
+      drawCorrChart();
+      
+      document.getElementById('loading').classList.add('hidden');
+      document.getElementById('volatility-section').classList.remove('hidden');
+      document.getElementById('charts-section').classList.remove('hidden');
+    }
+
+    // 예측 모델 알고리즘 코어 함수
+    function calcLinearRegression(yValues) {
+      const n = yValues.length;
+      if (n < 2) return { slope: 0, intercept: yValues[0]||0 };
+      let sumX=0, sumY=0, sumXY=0, sumXX=0;
+      for(let i=0; i<n; i++) { sumX+=i; sumY+=yValues[i]; sumXY+=(i*yValues[i]); sumXX+=(i*i); }
+      const slope = (n*sumXY - sumX*sumY) / (n*sumXX - sumX*sumX);
+      const intercept = (sumY - slope*sumX) / n;
+      return { slope, intercept };
+    }
+
+    function getForecast(data, type, futureDays) {
+      const n = data.length;
+      const preds = [];
+      if (n < 2) { for(let i=0;i<futureDays;i++) preds.push(data[n-1]||0); return preds; }
+      
+      if (type === 'lr') {
+        // 선형 회귀
+        const lr = calcLinearRegression(data);
+        for(let i=0; i<futureDays; i++) preds.push(lr.slope * (n + i) + lr.intercept);
+      } else if (type === 'ma') {
+        // 이동 평균 (최근 N일의 추세를 선형 연장)
+        const period = Math.min(10, Math.floor(n/2));
+        if (period < 2) {
+          for(let i=0; i<futureDays; i++) preds.push(data[n-1]);
+        } else {
+          const avg1 = data.slice(n-period, n).reduce((a,b)=>a+b,0)/period;
+          const avg2 = data.slice(n-period*2, n-period).reduce((a,b)=>a+b,0)/period;
+          const slope = (avg1 - avg2) / period;
+          for(let i=0; i<futureDays; i++) preds.push(avg1 + slope * (i+1));
+        }
+      } else if (type === 'des') {
+        // 이중 지수 평활 (Holt Linear)
+        let alpha = 0.5, beta = 0.3;
+        let s = data[0], b = data[1] - data[0];
+        for(let i=1; i<n; i++) {
+           let prev_s = s;
+           s = alpha * data[i] + (1 - alpha) * (s + b);
+           b = beta * (s - prev_s) + (1 - beta) * b;
+        }
+        for(let i=1; i<=futureDays; i++) preds.push(s + i * b);
+      } else if (type === 'tes') {
+        // 삼중 지수 평활 (Holt-Winters - Simplified Additive)
+        let L = Math.min(5, Math.floor(n/3)); 
+        if (L < 2) return getForecast(data, 'des', futureDays);
+        let alpha=0.4, beta=0.2, gamma=0.3;
+        let s = data[0], b = (data[L] - data[0])/L;
+        let c = new Array(L).fill(0);
+        for(let i=0; i<n; i++) {
+           let prev_s = s;
+           let season = c[i % L];
+           s = alpha * (data[i] - season) + (1 - alpha) * (s + b);
+           b = beta * (s - prev_s) + (1 - beta) * b;
+           c[i % L] = gamma * (data[i] - prev_s - b) + (1 - gamma) * season;
+        }
+        for(let i=1; i<=futureDays; i++) preds.push(s + i * b + c[(n + i - 1) % L]);
+      }
+      return preds;
+    }
+
+    // 피어슨 상관계수 (r) 계산식
+    function getPearson(x, y) {
+      let sumX=0, sumY=0, sumXY=0, sumX2=0, sumY2=0;
+      let n = Math.min(x.length, y.length);
+      for(let i=0; i<n; i++) { sumX+=x[i]; sumY+=y[i]; sumXY+=x[i]*y[i]; sumX2+=x[i]*x[i]; sumY2+=y[i]*y[i]; }
+      let num = (n * sumXY) - (sumX * sumY);
+      let den = Math.sqrt((n * sumX2 - sumX*sumX) * (n * sumY2 - sumY*sumY));
+      return (den === 0) ? 0 : (num / den);
+    }
+
+    // 체크박스 생성
+    function renderCheckboxes() {
+      const container = document.getElementById('metal-checkboxes');
+      container.innerHTML = '';
+      Object.keys(globalData).forEach(metal => {
+        const c = COLORS[metal];
+        const html = `
+          <label class="flex items-center gap-2 cursor-pointer bg-black/5 hover:bg-black/10 border border-t_border px-3 py-1.5 rounded-lg transition-all" style="border-left: 4px solid ${c}">
+            <input type="checkbox" value="${metal}" ${activeMetals.has(metal) ? 'checked' : ''} onchange="toggleMetal(this)" class="accent-sky-500 w-4 h-4 rounded">
+            <span class="text-sm font-semibold text-t_main">${metal}</span>
+          </label>
+        `;
+        container.innerHTML += html;
+      });
+    }
+
+    function toggleMetal(el) {
+      if(el.checked) activeMetals.add(el.value);
+      else activeMetals.delete(el.value);
+      drawTrendChart();
+    }
+
+    // Phase 2 보완: 전일대비/7일평균 텍스트 진하게(t_main 검정색 대응) 및 Size Up
+    function renderCards() {
+      const container = document.getElementById('cards-container');
+      container.innerHTML = '';
+      for (const item in globalData) {
+        const records = globalData[item];
+        if (records.length < 2) continue;
+        const latest = records[records.length - 1].price;
+        const prev1d = records[records.length - 2].price;
+        const getAvg = (days) => {
+          const slice = records.slice(-days);
+          if (slice.length === 0) return latest;
+          return slice.reduce((a, b) => a + b.price, 0) / slice.length;
+        };
+        const avg7d = getAvg(7), avg30d = getAvg(30); 
+        const calcGap = (base, target) => (((target - base) / base) * 100).toFixed(2);
+        
+        // Size 커진 비율 (text-sm 적용)
+        const createSignal = (gap) => {
+          const val = parseFloat(gap);
+          if (val > 0) return `<span class="bg-rose-500/20 text-rose-500 font-bold px-2 py-0.5 rounded text-sm tracking-tight">▲${Math.abs(val)}%</span>`;
+          if (val < 0) return `<span class="bg-sky-500/20 text-sky-500 font-bold px-2 py-0.5 rounded text-sm tracking-tight">▼${Math.abs(val)}%</span>`;
+          return `<span class="text-t_sub text-sm">-</span>`;
+        };
+        
+        const cardHtml = `
+          <div class="card p-4 rounded-xl flex flex-col gap-3 border-l-4 shadow-sm" style="border-left-color: ${COLORS[item]}">
+            <div class="flex justify-between items-center">
+              <h3 class="text-base font-bold text-t_main">${item}</h3>
+              <span class="text-xl font-extrabold text-t_main">$${latest.toLocaleString()}</span>
+            </div>
+            <div class="grid grid-cols-3 gap-2 mt-1">
+              <div class="bg-black/5 border border-t_border p-2 rounded text-center flex flex-col justify-center items-center">
+                <span class="text-t_main font-extrabold text-xs mb-1 tracking-wide">전일대비</span>
+                ${createSignal(calcGap(prev1d, latest))}
+              </div>
+              <div class="bg-black/5 border border-t_border p-2 rounded text-center flex flex-col justify-center items-center">
+                <span class="text-t_main font-extrabold text-xs mb-1 tracking-wide">7일평균</span>
+                ${createSignal(calcGap(avg7d, latest))}
+              </div>
+              <div class="bg-t_accent/10 border-t_accent/30 border p-2 rounded text-center flex flex-col justify-center items-center relative overflow-hidden">
+                <span class="text-t_main font-extrabold text-xs mb-1 tracking-wide relative z-10">30일평균</span>
+                <span class="relative z-10">${createSignal(calcGap(avg30d, latest))}</span>
+              </div>
+            </div>
+          </div>
+        `;
+        container.innerHTML += cardHtml;
+      }
+    }
+
+    function populateSelects() {
+      const keys = Object.keys(globalData);
+      const sel1 = document.getElementById('corrMeta1');
+      const sel2 = document.getElementById('corrMeta2');
+      sel1.innerHTML = ''; sel2.innerHTML = '';
+      keys.forEach((key, idx) => {
+        sel1.options.add(new Option(key, key, false, idx === 0)); 
+        sel2.options.add(new Option(key, key, false, idx === 1 || (keys.length > 1 && idx === 1))); 
+      });
+    }
+
+    function drawTrendChart() {
+      const range = parseInt(document.getElementById('trendRange').value);
+      const actualLabels = allDatesArray.slice(-range < 0 ? -range : 0);
+      
+      const FUTURE_DAYS = 30;
+      let trendLabels = [...actualLabels];
+      let lastActualDate = new Date(actualLabels[actualLabels.length - 1]);
+      for(let i=1; i<=FUTURE_DAYS; i++) {
+        let nDate = new Date(lastActualDate);
+        nDate.setDate(nDate.getDate() + i);
+        trendLabels.push(nDate.toISOString().split('T')[0] + ' (예측)');
+      }
+
+      const datasets = [];
+      let needsDualAxis = false;
+      let hasHigh = false; let hasLow = false;
+
+      Array.from(activeMetals).forEach(metal => {
+        const d = globalData[metal].slice(-range).map(d => d.price);
+        const avg = d.reduce((a,b)=>a+b, 0) / (d.length || 1);
+        if (avg >= 6000) hasHigh = true; else hasLow = true;
+      });
+      needsDualAxis = hasHigh && hasLow;
+      
+      const mdType = document.getElementById('forecastModel').value;
+
+      Array.from(activeMetals).forEach(metal => {
+        const pastData = globalData[metal].slice(-range).map(d => d.price);
+        const yAxisID = needsDualAxis ? ((pastData[0] >= 6000) ? 'y' : 'y1') : 'y';
+        
+        const actualD = Array(trendLabels.length).fill(null);
+        pastData.forEach((v, idx) => actualD[idx] = v);
+
+        datasets.push({
+          label: metal, data: actualD, borderColor: COLORS[metal], backgroundColor: COLORS[metal] + '20',
+          borderWidth: 2.5, tension: 0.3, pointRadius: 0, pointHoverRadius: 5, fill: false, yAxisID: yAxisID
+        });
+
+        // 사용자가 선택한 예측 모델을 백그라운드로 학습 및 투영 (과거 30일 데이터 기준)
+        const trainData = globalData[metal].slice(-30).map(d => d.price);
+        const forecastedVals = getForecast(trainData, mdType, FUTURE_DAYS);
+
+        const predD = Array(trendLabels.length).fill(null);
+        predD[pastData.length - 1] = pastData[pastData.length - 1]; // 연결구간 점 찍기
+        for(let i=0; i<FUTURE_DAYS; i++) predD[pastData.length + i] = forecastedVals[i];
+
+        datasets.push({
+          label: metal + ' (예측)', data: predD, borderColor: COLORS[metal], borderWidth: 2.5, tension: 0.2, pointRadius: 0, borderDash: [5, 5], yAxisID: yAxisID
+        });
+      });
+
+      if (trendChartInstance) trendChartInstance.destroy();
+      
+      const scalesConfig = { x: { display: true, ticks: {maxTicksLimit: 12} } };
+      scalesConfig.y = { type: 'linear', display: true, position: 'left' };
+      if (needsDualAxis) scalesConfig.y1 = { type: 'linear', display: true, position: 'right', grid:{drawOnChartArea: false} };
+
+      const ctx = document.getElementById('trendChart').getContext('2d');
+      trendChartInstance = new Chart(ctx, {
+        type: 'line', data: { labels: trendLabels, datasets },
+        options: {
+          responsive: true, maintainAspectRatio: false,
+          interaction: { mode: 'index', intersect: false },
+          plugins: { 
+            legend: { position: 'bottom', labels: { usePointStyle: true, boxWidth:8, filter: (item) => !item.text.includes('(예측)') } },
+            tooltip: { callbacks: { title: (items) => items[0].label } }
+          },
+          scales: scalesConfig
+        }
+      });
+    }
+
+    function drawCorrChart() {
+      const meta1 = document.getElementById('corrMeta1').value;
+      const meta2 = document.getElementById('corrMeta2').value;
+      const range = 60; // 상관관계는 분석 신뢰도를 위해 60일(약 3개월) 추세 고정
+
+      const d1 = globalData[meta1].slice(-range);
+      const d2 = globalData[meta2].slice(-range);
+      const labels = d1.map(d => d.date);
+
+      // 통계적 해석 알고리즘 (Phase 2)
+      const r = getPearson(d1.map(d=>d.price), d2.map(d=>d.price));
+      let analysisText = `<span class="text-t_accent text-lg">💡</span> 두 금속간의 최근 60일 상관계수는 <strong class="text-lg"> ${r.toFixed(2)} </strong>입니다.<br/>`;
+      
+      if (r >= 0.6) {
+        analysisText += `<strong>강한 양의 상관관계:</strong> 경기 기대, 달러, 중국 수요 등의 공통 요인으로 두 금속이 강하게 묶여 함께 움직입니다. 두 금속을 대체로 동일한 추세로 묶어 시장을 예측하는 것이 합리적입니다.`;
+      } else if (r >= 0.3) {
+        analysisText += `<strong>약한 양의 상관관계:</strong> 어느정도 동일한 거시적 시장 요인의 영향을 받으며 비슷한 추세를 가집니다.`;
+      } else if (r > -0.3) {
+        analysisText += `<strong>상관관계 낮음:</strong> 상관계수가 0에 가깝습니다. 글로벌 공통 요인보다 각 금속별 공급 병목 이슈나 개별 산업(배터리, 자동차 등) 수요 차이가 가격 결정에 더 크게 작용하고 있습니다.`;
+      } else {
+        analysisText += `<strong>음의 상관관계:</strong> 두 금속의 가격 흐름이 서로 상반되게 움직이는 이례적인 경향이 관찰됩니다. 개별 수급 이슈를 확인하세요.`;
+      }
+      document.getElementById('corr-interpretation').innerHTML = analysisText;
+
+      // 차트 재생성
+      if (corrChartInstance) corrChartInstance.destroy();
+      const ctx = document.getElementById('corrChart').getContext('2d');
+      corrChartInstance = new Chart(ctx, {
+        type: 'line', data: { labels, datasets: [
+            { label: meta1, data: d1.map(d=>d.price), borderColor: COLORS[meta1], yAxisID: 'y', borderWidth: 2, tension: 0.3, pointRadius:0, pointHoverRadius:5 },
+            { label: meta2, data: d2.map(d=>d.price), borderColor: COLORS[meta2], yAxisID: 'y1', borderWidth: 2, tension: 0.3, borderDash: [4, 4], pointRadius:0, pointHoverRadius:5 }
+          ]},
+        options: {
+          responsive: true, maintainAspectRatio: false,
+          interaction: { mode: 'index', intersect: false },
+          plugins: { legend: { position: 'top', labels: { usePointStyle: true, boxWidth:8} } },
+          scales: {
+            x: { display: true, ticks: {maxTicksLimit:8} },
+            y: { type: 'linear', display: true, position: 'left', title: {display:true, text:meta1, color:COLORS[meta1]} },
+            y1: { type: 'linear', display: true, position: 'right', title: {display:true, text:meta2, color:COLORS[meta2]}, grid: { drawOnChartArea: false } }
+          }
+        }
+      });
+    }
+
+    // 데이터 테이블 구성
+    function buildTable() {
+      const head = document.getElementById('dt-head');
+      const body = document.getElementById('dt-body');
+      head.innerHTML = ''; body.innerHTML = '';
+      
+      const keys = Object.keys(globalData);
+      if(keys.length === 0) return;
+      
+      let ths = `<th class="p-3 bg-t_card">Date</th>`;
+      keys.forEach(k => { ths += `<th class="p-3 bg-t_card" style="color:${COLORS[k]}">${k}</th>`; });
+      head.innerHTML = ths;
+
+      const rDates = [...allDatesArray].reverse();
+      rDates.forEach(date => {
+        let tr = `<tr class="hover:bg-black/5"><td class="p-3 border-b border-t_border font-semibold text-t_main">${date}</td>`;
+        keys.forEach(k => {
+          const record = globalData[k].find(v => v.date === date);
+          const price = record ? record.price.toLocaleString() : '-';
+          tr += `<td class="p-3 border-b border-t_border">${price}</td>`;
+        });
+        tr += `</tr>`;
+        body.innerHTML += tr;
+      });
+    }
+
+    // 엑셀 내보내기 (SheetJS)
+    function downloadExcel() {
+      if(!globalData || allDatesArray.length === 0) { alert('다운로드할 데이터가 없습니다.'); return; }
+      const keys = Object.keys(globalData);
+      const rows = [];
+      allDatesArray.forEach(date => {
+        let row = { '조회일자': date };
+        keys.forEach(k => { const rec = globalData[k].find(v => v.date === date); row[k] = rec ? rec.price : null; });
+        rows.push(row);
+      });
+      const ws = XLSX.utils.json_to_sheet(rows);
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, "LME시계열데이터");
+      XLSX.writeFile(wb, `LME_Price_Analytics_${new Date().getTime()}.xlsx`);
+    }
+
+    window.addEventListener('resize', () => { if(trendChartInstance) trendChartInstance.resize(); if(corrChartInstance) corrChartInstance.resize(); });
+  </script>
+</body>
+</html>
