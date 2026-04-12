@@ -340,6 +340,7 @@
       for (const item in globalData) {
         const records = globalData[item];
         if (records.length < 2) continue;
+        const latestDate = records[records.length - 1].date; // 최신 날짜 추출
         const latest = records[records.length - 1].price;
         const prev1d = records[records.length - 2].price;
         const getAvg = (days) => {
@@ -350,7 +351,6 @@
         const avg7d = getAvg(7), avg30d = getAvg(30); 
         const calcGap = (base, target) => (((target - base) / base) * 100).toFixed(2);
         
-        // Size 커진 비율 (text-sm 적용)
         const createSignal = (gap) => {
           const val = parseFloat(gap);
           if (val > 0) return `<span class="bg-rose-500/20 text-rose-500 font-bold px-2 py-0.5 rounded text-sm tracking-tight">▲${Math.abs(val)}%</span>`;
@@ -360,9 +360,12 @@
         
         const cardHtml = `
           <div class="card p-4 rounded-xl flex flex-col gap-3 border-l-4 shadow-sm" style="border-left-color: ${COLORS[item]}">
-            <div class="flex justify-between items-center">
-              <h3 class="text-base font-bold text-t_main">${item}</h3>
-              <span class="text-xl font-extrabold text-t_main">$${latest.toLocaleString()}</span>
+            <div class="flex justify-between items-start">
+              <h3 class="text-base font-bold text-t_main pt-1">${item}</h3>
+              <div class="text-right">
+                <div class="text-[11px] text-t_sub font-medium mb-0.5">${latestDate} 기준</div>
+                <div class="text-xl font-extrabold text-t_main">$${latest.toLocaleString()}</div>
+              </div>
             </div>
             <div class="grid grid-cols-3 gap-2 mt-1">
               <div class="bg-black/5 border border-t_border p-2 rounded text-center flex flex-col justify-center items-center">
