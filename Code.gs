@@ -398,6 +398,77 @@ function generateDummyData() {
 }
 
 /**
+ * [수동 배치] 과거 실제 환율데이터(KRW/USD)를 한 번에 끌어와서 시트의 빈칸(과거 누락분)을 채워넣는 기능
+ * 사용법: 스크립트 에디터에서 backfillExchangeRates를 선택 후 '실행'
+ */
+function backfillExchangeRates() {
+  const bokKey = PropertiesService.getScriptProperties().getProperty('BOK_API_KEY');
+  if (!bokKey) {
+    Logger.log("BOK_API_KEY가 등록되지 않았습니다. 속성에서 키를 등록해주세요.");
+    return false;
+  }
+  
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  const sheet = ss.getSheetByName(SHEET_NAME);
+  if (!sheet) return false;
+  
+  const lastRow = sheet.getLastRow();
+  if (lastRow < 2) return false;
+  
+  const actualHeaders = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0];
+  const fxIndex = actualHeaders.indexOf('환율(KRW/USD)'); 
+  if (fxIndex === -1) {
+    Logger.log("시트에 '환율(KRW/USD)' 헤더가 존재하지 않습니다.");
+    return false;
+  }
+  
+  const dataRange = sheet.getRange(2, 1, lastRow - 1, 1).getValues();
+  let minDate = '2099-12-31'; let maxDate = '2000-01-01';
+  const dateObjs = [];
+  
+  // 시트에 기록된 첫 기록일(1/12 등)부터 가장 최신 날짜까지 자동 파악
+  dataRange.forEach(row => {
+    let d = row[0];
+    if (d instanceof Date) d = Utilities.formatDate(d, Session.getScriptTimeZone(), 'yyyy-MM-dd');
+    if (typeof d === 'string' && d.length >= 8) {
+      if (d < minDate) minDate = d;
+      if (d > maxDate) maxDate = d;
+      dateObjs.push(d);
+    } else {
+      dateObjs.push(null);
+    }
+  });
+  
+  if (minDate > maxDate) {
+    Logger.log("유효한 날짜가 없습니다.");
+    return false;
+  }
+  
+  // 한국은행 API로 해당 구간 전체 호출 (한 번에 1000개까지 지원되므로 90일치는 가뿐히 소화)
+  const rateMap = getBOKExchangeRates(minDate, maxDate);
+  let globalFallbackRate = rateMap._lastKnown || 1350;
+  
+  const currentFxValues = sheet.getRange(2, fxIndex + 1, lastRow - 1, 1).getValues();
+  const updates = [];
+  
+  for (let i = 0; i < dateObjs.length; i++) {
+    const dStr = dateObjs[i];
+    let rate = Number(currentFxValues[i][0]);
+    if (dStr && rateMap[dStr]) {
+      rate = rateMap[dStr];
+      globalFallbackRate = rate; 
+    } else if (!rate || rate === 0) {
+      rate = globalFallbackRate; // 휴일이거나 값이 없으면 최신 환율로 메꾸기
+    }
+    updates.push([rate]);
+  }
+  
+  sheet.getRange(2, fxIndex + 1, updates.length, 1).setValues(updates);
+  Logger.log(`총 ${updates.length}개의 일자 필드에 최신 환율 정보가 동기화되었습니다.`);
+  return true;
+}
+
+/**
  * 3. 기 수집된 시트의 데이터를 프론트엔드 분석 대시보드로 전달
  */
 function getDashboardData() {
