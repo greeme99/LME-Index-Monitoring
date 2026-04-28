@@ -37,6 +37,8 @@
     .custom-scrollbar::-webkit-scrollbar { height: 8px; width: 8px; }
     .custom-scrollbar::-webkit-scrollbar-track { background: var(--bg-body); border-radius: 4px; }
     .custom-scrollbar::-webkit-scrollbar-thumb { background: var(--border-line); border-radius: 4px; }
+    /* 중복 환율 카드 강제 숨김 처리 */
+    .card:has(h3:contains("USD/KRW 환율")) { display: none !important; }
   </style>
 
   <script src="https://cdn.tailwindcss.com"></script>
@@ -54,7 +56,7 @@
     
     <header class="flex flex-col md:flex-row justify-between items-center card p-6 rounded-2xl shadow-lg">
       <div class="mb-4 md:mb-0">
-        <h1 class="text-3xl font-bold text-t_accent neon-text">LME 시세 분석 대시보드</h1>
+        <h1 class="text-3xl font-bold text-t_accent neon-text">LME 시세 분석 대시보드 <span class="text-xs font-normal opacity-50">v1.2</span></h1>
         <p class="text-t_sub mt-1">AI 다중 예측 모델, 상관성 해석 알고리즘 탑재</p>
       </div>
       <div class="flex flex-wrap items-center gap-3">
@@ -181,7 +183,8 @@
     
     const COLORS = {
       '구리': '#f97316', '납': '#94a3b8', '아연': '#eab308', 
-      '니켈': '#22d3ee', '알루미늄 합금': '#a3a3a3', '주석': '#8b5cf6'
+      '니켈': '#22d3ee', '알루미늄 합금': '#a3a3a3', '주석': '#8b5cf6',
+      '환율(KRW/USD)': 'rgba(148, 163, 184, 0.15)'
     };
     
     let trendChartInstance = null;
@@ -223,7 +226,9 @@
       } else {
         for (const item in parsed) { parsed[item].sort((a,b) => new Date(a.date) - new Date(b.date)); }
         globalData = parsed;
-        activeMetals = new Set(Object.keys(globalData));
+        // 환율은 체크박스에서 제외
+        const metalKeys = Object.keys(globalData).filter(k => k !== '환율(KRW/USD)');
+        activeMetals = new Set(metalKeys);
       }
       
       const keys = Object.keys(globalData);
@@ -316,6 +321,7 @@
       const container = document.getElementById('metal-checkboxes');
       container.innerHTML = '';
       Object.keys(globalData).forEach(metal => {
+        if (metal === '환율(KRW/USD)') return; // 환율 제외
         const c = COLORS[metal];
         const html = `
           <label class="flex items-center gap-2 cursor-pointer bg-black/5 hover:bg-black/10 border border-t_border px-3 py-1.5 rounded-lg transition-all" style="border-left: 4px solid ${c}">
@@ -385,6 +391,14 @@
         `;
         container.innerHTML += cardHtml;
       }
+      
+      // [강제 조치] 유령 코드나 캐시로 인해 생성된 'USD/KRW 환율' 카드 삭제
+      const ghostCards = container.querySelectorAll('.card');
+      ghostCards.forEach(card => {
+        if (card.textContent.includes('USD/KRW 환율')) {
+          card.remove();
+        }
+      });
     }
 
     function populateSelects() {
@@ -451,9 +465,35 @@
 
       if (trendChartInstance) trendChartInstance.destroy();
       
+      // 환율 배경 레이어 추가
+      if (globalData['환율(KRW/USD)']) {
+        const rateData = globalData['환율(KRW/USD)'].slice(-range).map(d => d.price);
+        const rateLabels = globalData['환율(KRW/USD)'].slice(-range).map(d => d.date);
+        
+        // 날짜 동기화 필요 (단순 슬라이스)
+        const rateD = Array(trendLabels.length).fill(null);
+        rateData.forEach((v, idx) => rateD[idx] = v);
+
+        datasets.unshift({
+          label: '환율 (Background)',
+          data: rateD,
+          type: 'line',
+          backgroundColor: 'rgba(148, 163, 184, 0.1)',
+          borderColor: 'rgba(148, 163, 184, 0.3)',
+          borderWidth: 1,
+          pointRadius: 0,
+          fill: true,
+          yAxisID: 'y_rate',
+          order: 10
+        });
+      }
+
       const scalesConfig = { x: { display: true, ticks: {maxTicksLimit: 12} } };
-      scalesConfig.y = { type: 'linear', display: true, position: 'left' };
+      scalesConfig.y = { type: 'linear', display: true, position: 'left', grid: { color: 'var(--chart-grid)' } };
       if (needsDualAxis) scalesConfig.y1 = { type: 'linear', display: true, position: 'right', grid:{drawOnChartArea: false} };
+      
+      // 환율 전용 축 (숨김)
+      scalesConfig.y_rate = { type: 'linear', display: false, position: 'right' };
 
       const ctx = document.getElementById('trendChart').getContext('2d');
       trendChartInstance = new Chart(ctx, {
