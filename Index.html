@@ -6,13 +6,13 @@
   
   <style>
     :root {
-      --bg-body: #0f172a; var(--bg-body);
-      --bg-card: #1e293b; var(--bg-card);
-      --text-main: #f8fafc; var(--text-main);
-      --text-sub: #94a3b8; var(--text-sub);
-      --border-line: #334155; var(--border-line);
-      --accent-color: #38bdf8; var(--accent-color);
-      --chart-grid: rgba(255, 255, 255, 0.05); var(--chart-grid);
+      --bg-body: #0f172a;
+      --bg-card: #1e293b;
+      --text-main: #f8fafc;
+      --text-sub: #94a3b8;
+      --border-line: #334155;
+      --accent-color: #38bdf8;
+      --chart-grid: rgba(255, 255, 255, 0.05);
     }
     [data-theme="white"] {
       --bg-body: #f3f4f6; --bg-card: #ffffff; --text-main: #111827;
@@ -39,6 +39,24 @@
     .custom-scrollbar::-webkit-scrollbar-thumb { background: var(--border-line); border-radius: 4px; }
     /* 중복 환율 카드 강제 숨김 처리 */
     .card:has(h3:contains("USD/KRW 환율")) { display: none !important; }
+    /* 상단 로딩바 */
+    #loading-bar {
+      position: fixed; top: 0; left: 0; height: 3px; z-index: 9999;
+      background: linear-gradient(90deg, var(--accent-color), #818cf8);
+      transition: width 0.3s ease, opacity 0.5s ease;
+    }
+    /* 스켈레턴 애니메이션 */
+    @keyframes shimmer { 0%{background-position:-400px 0} 100%{background-position:400px 0} }
+    .skeleton {
+      background: linear-gradient(90deg, var(--border-line) 25%, rgba(255,255,255,0.08) 50%, var(--border-line) 75%);
+      background-size: 400px 100%;
+      animation: shimmer 1.4s infinite linear;
+      border-radius: 6px;
+    }
+    [data-theme="white"] .skeleton, [data-theme="blue"] .skeleton {
+      background: linear-gradient(90deg, #e5e7eb 25%, #f3f4f6 50%, #e5e7eb 75%);
+      background-size: 400px 100%;
+    }
   </style>
 
   <script src="https://cdn.tailwindcss.com"></script>
@@ -49,7 +67,9 @@
   </script>
   <!-- Chart.js & SheetJS: body 하단에서 로드 (HTML 파싱 블로킹 제거) -->
 </head>
-<body class="p-4 md:p-8 min-h-screen" data-theme="black">
+<body class="p-4 md:p-8 min-h-screen" data-theme="white">
+  <!-- 상단 로딩바 -->
+  <div id="loading-bar" style="width:0%;opacity:0"></div>
   <div class="max-w-7xl mx-auto space-y-8">
     
     <header class="flex flex-col md:flex-row justify-between items-center card p-6 rounded-2xl shadow-lg">
@@ -60,7 +80,7 @@
       <div class="flex flex-wrap items-center gap-3">
         <select onchange="changeTheme(this.value)" class="bg-t_card text-t_main border border-t_border rounded-lg px-3 py-2 cursor-pointer focus:outline-none focus:ring-2 focus:ring-t_accent shadow-sm">
           <option value="black">🌙 Black Theme</option>
-          <option value="white">☀️ White Theme</option>
+          <option value="white" selected>☀️ White Theme</option>
           <option value="blue">🌊 Light Blue Theme</option>
         </select>
         <span id="new-data-badge" class="hidden text-xs font-bold px-3 py-1.5 bg-emerald-500/20 text-emerald-400 border border-emerald-500/40 rounded-full">🆕 신규 데이터</span>
@@ -93,13 +113,39 @@
     </div>
 
     <!-- 변동성 리포트 -->
-    <section id="volatility-section" class="hidden space-y-4 animate-fade-in">
+    <section id="volatility-section" class="space-y-4">
       <h2 class="text-xl font-semibold text-t_main flex items-center gap-2"><span class="text-t_accent">📊</span> 변동성 리뷰 리포트</h2>
-      <div id="cards-container" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6"></div>
+      <div id="cards-container" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6">
+        <!-- 스켈레턴 카드: 데이터 로딩 전 즈시 표시 -->
+        <div class="skeleton-card card p-4 rounded-xl flex flex-col gap-3 border-l-4 shadow-sm" style="border-left-color:var(--border-line)">
+          <div class="flex justify-between items-start"><div class="skeleton h-4 w-14"></div><div class="skeleton h-7 w-24"></div></div>
+          <div class="grid grid-cols-3 gap-2"><div class="skeleton h-12"></div><div class="skeleton h-12"></div><div class="skeleton h-12"></div></div>
+        </div>
+        <div class="skeleton-card card p-4 rounded-xl flex flex-col gap-3 border-l-4 shadow-sm" style="border-left-color:var(--border-line)">
+          <div class="flex justify-between items-start"><div class="skeleton h-4 w-10"></div><div class="skeleton h-7 w-24"></div></div>
+          <div class="grid grid-cols-3 gap-2"><div class="skeleton h-12"></div><div class="skeleton h-12"></div><div class="skeleton h-12"></div></div>
+        </div>
+        <div class="skeleton-card card p-4 rounded-xl flex flex-col gap-3 border-l-4 shadow-sm" style="border-left-color:var(--border-line)">
+          <div class="flex justify-between items-start"><div class="skeleton h-4 w-12"></div><div class="skeleton h-7 w-24"></div></div>
+          <div class="grid grid-cols-3 gap-2"><div class="skeleton h-12"></div><div class="skeleton h-12"></div><div class="skeleton h-12"></div></div>
+        </div>
+        <div class="skeleton-card card p-4 rounded-xl flex flex-col gap-3 border-l-4 shadow-sm" style="border-left-color:var(--border-line)">
+          <div class="flex justify-between items-start"><div class="skeleton h-4 w-12"></div><div class="skeleton h-7 w-24"></div></div>
+          <div class="grid grid-cols-3 gap-2"><div class="skeleton h-12"></div><div class="skeleton h-12"></div><div class="skeleton h-12"></div></div>
+        </div>
+        <div class="skeleton-card card p-4 rounded-xl flex flex-col gap-3 border-l-4 shadow-sm" style="border-left-color:var(--border-line)">
+          <div class="flex justify-between items-start"><div class="skeleton h-4 w-20"></div><div class="skeleton h-7 w-24"></div></div>
+          <div class="grid grid-cols-3 gap-2"><div class="skeleton h-12"></div><div class="skeleton h-12"></div><div class="skeleton h-12"></div></div>
+        </div>
+        <div class="skeleton-card card p-4 rounded-xl flex flex-col gap-3 border-l-4 shadow-sm" style="border-left-color:var(--border-line)">
+          <div class="flex justify-between items-start"><div class="skeleton h-4 w-10"></div><div class="skeleton h-7 w-24"></div></div>
+          <div class="grid grid-cols-3 gap-2"><div class="skeleton h-12"></div><div class="skeleton h-12"></div><div class="skeleton h-12"></div></div>
+        </div>
+      </div>
     </section>
 
     <!-- 차트 구역 -->
-    <div id="charts-section" class="hidden grid grid-cols-1 gap-8 animate-fade-in">
+    <div id="charts-section" class="grid grid-cols-1 gap-8">
       
       <!-- 통합 트렌드 모니터 -->
       <section class="card p-6 rounded-2xl shadow-xl">
@@ -194,8 +240,18 @@
     let trendChartInstance = null;
     let corrChartInstance = null;
 
-    Chart.defaults.font.family = "'Segoe UI', Tahoma, Geneva, Verdana, sans-serif";
-    Chart.defaults.color = '#94a3b8';
+    function initChartDefaults() {
+      if (typeof Chart === 'undefined') return;
+      Chart.defaults.font.family = "'Segoe UI', Tahoma, Geneva, Verdana, sans-serif";
+      const rootStyle = getComputedStyle(document.body);
+      Chart.defaults.color = rootStyle.getPropertyValue('--text-sub').trim() || '#94a3b8';
+      // Chart.js v4 호환: Chart.defaults.scales (복수형) 사용
+      if (Chart.defaults.scales) {
+        Object.values(Chart.defaults.scales).forEach(scale => {
+          if (scale.grid) scale.grid.color = rootStyle.getPropertyValue('--chart-grid').trim() || 'rgba(0,0,0,0.1)';
+        });
+      }
+    }
 
     function toggleModal() { document.getElementById('helpModal').classList.toggle('hidden'); }
 
@@ -204,9 +260,14 @@
       setTimeout(() => {
         const rootStyle = getComputedStyle(document.body);
         Chart.defaults.color = rootStyle.getPropertyValue('--text-sub').trim() || '#94a3b8';
-        Chart.defaults.scale.grid.color = rootStyle.getPropertyValue('--chart-grid').trim() || 'rgba(0,0,0,0.1)';
-        if (trendChartInstance) trendChartInstance.update();
-        if (corrChartInstance) corrChartInstance.update();
+        // Chart.js v4 호환: Chart.defaults.scales (복수형) 사용
+        if (Chart.defaults.scales) {
+          Object.values(Chart.defaults.scales).forEach(scale => {
+            if (scale.grid) scale.grid.color = rootStyle.getPropertyValue('--chart-grid').trim() || 'rgba(0,0,0,0.1)';
+          });
+        }
+        if (trendChartInstance) { trendChartInstance.update(); }
+        if (corrChartInstance) { corrChartInstance.update(); }
       }, 10);
     }
 
@@ -217,7 +278,20 @@
       if (el2) el2.textContent = sub || '';
     }
 
+    function showLoadingBar() {
+      const bar = document.getElementById('loading-bar');
+      bar.style.width = '0%'; bar.style.opacity = '1';
+      setTimeout(() => { bar.style.width = '80%'; }, 50);
+    }
+    function hideLoadingBar() {
+      const bar = document.getElementById('loading-bar');
+      bar.style.width = '100%';
+      setTimeout(() => { bar.style.opacity = '0'; setTimeout(() => { bar.style.width = '0%'; }, 500); }, 200);
+    }
+
     function loadData() {
+      initChartDefaults();
+      showLoadingBar();
       document.getElementById('loading').classList.remove('hidden');
       document.getElementById('volatility-section').classList.add('hidden');
       document.getElementById('charts-section').classList.add('hidden');
@@ -226,14 +300,15 @@
 
       if (typeof google !== 'undefined' && google.script) {
         google.script.run
-          .withSuccessHandler(processData)
+          .withSuccessHandler((data) => { hideLoadingBar(); processData(data); })
           .withFailureHandler(e => {
+            hideLoadingBar();
             setLoadingText('⚠️ 데이터 로드 실패. 새로고침을 눌러주세요.', String(e));
             console.error('데이터 오류:', e);
           })
           .getDashboardData();
       } else {
-        setTimeout(() => { alert('로컬 전용 - IDE 내장 미리보기 화면입니다.'); }, 500);
+        setTimeout(() => { hideLoadingBar(); alert('로컬 전용 - IDE 내장 미리보기 화면입니다.'); }, 500);
       }
     }
 
@@ -456,7 +531,8 @@
 
     function drawTrendChart() {
       const range = parseInt(document.getElementById('trendRange').value);
-      const actualLabels = allDatesArray.slice(-range < 0 ? -range : 0);
+      // range는 항상 양수(14/30/60/99)이므로 slice(-range)로 최근 N일 라벨 추출
+      const actualLabels = allDatesArray.slice(-range);
       
       const FUTURE_DAYS = 30;
       let trendLabels = [...actualLabels];
