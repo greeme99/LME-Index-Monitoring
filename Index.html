@@ -114,7 +114,14 @@
 
     <!-- 변동성 리포트 -->
     <section id="volatility-section" class="space-y-4">
-      <h2 class="text-xl font-semibold text-t_main flex items-center gap-2"><span class="text-t_accent">📊</span> 변동성 리뷰 리포트</h2>
+      <div class="flex items-center justify-between">
+        <h2 class="text-xl font-semibold text-t_main flex items-center gap-2"><span class="text-t_accent">📊</span> 변동성 리뷰 리포트</h2>
+        <div id="exchange-rate-badge" class="hidden flex items-center gap-2 border border-t_border bg-t_card rounded-xl px-4 py-2 shadow-sm">
+          <span class="text-xs text-t_sub font-medium">💱 USD/KRW</span>
+          <span id="exchange-rate-value" class="text-base font-extrabold text-t_main"></span>
+          <span id="exchange-rate-date" class="text-[11px] text-t_sub"></span>
+        </div>
+      </div>
       <div id="cards-container" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6">
         <!-- 스켈레턴 카드: 데이터 로딩 전 즈시 표시 -->
         <div class="skeleton-card card p-4 rounded-xl flex flex-col gap-3 border-l-4 shadow-sm" style="border-left-color:var(--border-line)">
@@ -456,14 +463,33 @@
       drawTrendChart();
     }
 
-    // Phase 2 보완: 전일대비/7일평균 텍스트 진하게(t_main 검정색 대응) 및 Size Up
+    // renderCards: 환율(KRW/USD) 카드는 제외하고 금속 6종만 렌더링
+    // 환율은 섹션 우측 상단 배지(#exchange-rate-badge)로 별도 표시
     function renderCards() {
       const container = document.getElementById('cards-container');
       container.innerHTML = '';
+
+      // ── 환율 배지 업데이트 ──────────────────────────────────────────
+      const rateRecords = globalData['환율(KRW/USD)'];
+      const badge = document.getElementById('exchange-rate-badge');
+      if (rateRecords && rateRecords.length > 0) {
+        const latestRate = rateRecords[rateRecords.length - 1];
+        document.getElementById('exchange-rate-value').textContent =
+          latestRate.price.toLocaleString('ko-KR') + ' ₩';
+        document.getElementById('exchange-rate-date').textContent =
+          latestRate.date + ' 기준';
+        badge.classList.remove('hidden');
+      } else {
+        badge.classList.add('hidden');
+      }
+
+      // ── 금속 카드 렌더링 (환율 제외) ──────────────────────────────
       for (const item in globalData) {
+        if (item === '환율(KRW/USD)') continue; // ← 환율 카드 제외
+
         const records = globalData[item];
         if (records.length < 2) continue;
-        const latestDate = records[records.length - 1].date; // 최신 날짜 추출
+        const latestDate = records[records.length - 1].date;
         const latest = records[records.length - 1].price;
         const prev1d = records[records.length - 2].price;
         const getAvg = (days) => {
@@ -471,16 +497,16 @@
           if (slice.length === 0) return latest;
           return slice.reduce((a, b) => a + b.price, 0) / slice.length;
         };
-        const avg7d = getAvg(7), avg30d = getAvg(30); 
+        const avg7d = getAvg(7), avg30d = getAvg(30);
         const calcGap = (base, target) => (((target - base) / base) * 100).toFixed(2);
-        
+
         const createSignal = (gap) => {
           const val = parseFloat(gap);
           if (val > 0) return `<span class="bg-rose-500/20 text-rose-500 font-bold px-2 py-0.5 rounded text-sm tracking-tight">▲${Math.abs(val)}%</span>`;
           if (val < 0) return `<span class="bg-sky-500/20 text-sky-500 font-bold px-2 py-0.5 rounded text-sm tracking-tight">▼${Math.abs(val)}%</span>`;
           return `<span class="text-t_sub text-sm">-</span>`;
         };
-        
+
         const cardHtml = `
           <div class="card p-4 rounded-xl flex flex-col gap-3 border-l-4 shadow-sm" style="border-left-color: ${COLORS[item]}">
             <div class="flex justify-between items-start">
@@ -508,14 +534,6 @@
         `;
         container.innerHTML += cardHtml;
       }
-      
-      // [강제 조치] 유령 코드나 캐시로 인해 생성된 'USD/KRW 환율' 카드 삭제
-      const ghostCards = container.querySelectorAll('.card');
-      ghostCards.forEach(card => {
-        if (card.textContent.includes('USD/KRW 환율')) {
-          card.remove();
-        }
-      });
     }
 
     function populateSelects() {
