@@ -47,9 +47,7 @@
       theme: { extend: { colors: { t_body: 'var(--bg-body)', t_card: 'var(--bg-card)', t_main: 'var(--text-main)', t_sub: 'var(--text-sub)', t_border: 'var(--border-line)', t_accent: 'var(--accent-color)' } } }
     }
   </script>
-  <!-- Chart.js 및 SheetJS(엑셀) -->
-  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+  <!-- Chart.js & SheetJS: body 하단에서 로드 (HTML 파싱 블로킹 제거) -->
 </head>
 <body class="p-4 md:p-8 min-h-screen" data-theme="black">
   <div class="max-w-7xl mx-auto space-y-8">
@@ -65,8 +63,9 @@
           <option value="white">☀️ White Theme</option>
           <option value="blue">🌊 Light Blue Theme</option>
         </select>
+        <span id="new-data-badge" class="hidden text-xs font-bold px-3 py-1.5 bg-emerald-500/20 text-emerald-400 border border-emerald-500/40 rounded-full">🆕 신규 데이터</span>
         <button onclick="toggleModal()" class="btn border border-t_border text-t_sub hover:text-t_main font-bold py-2 px-4 rounded-xl shadow-sm">❔ 도움말</button>
-        <button onclick="loadData()" class="btn bg-t_accent hover:opacity-80 text-white font-bold py-2 px-5 rounded-xl shadow-lg">데이터 새로고침</button>
+        <button onclick="loadData()" class="btn bg-t_accent hover:opacity-80 text-white font-bold py-2 px-5 rounded-xl shadow-lg">🔄 새로고침</button>
       </div>
     </header>
 
@@ -89,7 +88,8 @@
     <!-- 로딩 스피너 -->
     <div id="loading" class="text-center py-20 flex flex-col items-center justify-center">
       <div class="animate-spin rounded-full h-12 w-12 border-t-4 border-b-4 border-t_accent"></div>
-      <p class="mt-4 text-t_sub font-medium tracking-wide animate-pulse">LME 창고에서 데이터를 가져오는 중...</p>
+      <p id="loading-text" class="mt-4 text-t_sub font-medium tracking-wide animate-pulse">LME 창고에서 시세 데이터를 수신 중...</p>
+      <p id="loading-step" class="mt-1 text-xs text-t_sub opacity-60"></p>
     </div>
 
     <!-- 변동성 리포트 -->
@@ -176,6 +176,10 @@
     </div>
   </div>
 
+  <!-- 📦 Heavy CDN: HTML 렌더 후 로드 (블로킹 제거) -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+
   <script>
     let globalData = null; 
     let allDatesArray = [];
@@ -206,23 +210,38 @@
       }, 10);
     }
 
+    function setLoadingText(main, sub) {
+      const el = document.getElementById('loading-text');
+      const el2 = document.getElementById('loading-step');
+      if (el) el.textContent = main;
+      if (el2) el2.textContent = sub || '';
+    }
+
     function loadData() {
       document.getElementById('loading').classList.remove('hidden');
       document.getElementById('volatility-section').classList.add('hidden');
       document.getElementById('charts-section').classList.add('hidden');
+      document.getElementById('new-data-badge').classList.add('hidden');
+      setLoadingText('LME 창고에서 시세 데이터를 수신 중...', '① 서버 연결 중');
 
       if (typeof google !== 'undefined' && google.script) {
-        google.script.run.withSuccessHandler(processData).withFailureHandler(e => { alert("데이터 오류: " + e); }).getDashboardData();
+        google.script.run
+          .withSuccessHandler(processData)
+          .withFailureHandler(e => {
+            setLoadingText('⚠️ 데이터 로드 실패. 새로고침을 눌러주세요.', String(e));
+            console.error('데이터 오류:', e);
+          })
+          .getDashboardData();
       } else {
-        setTimeout(() => { alert("로컬 전용 - IDE 내장 미리보기 화면입니다."); }, 500);
+        setTimeout(() => { alert('로컬 전용 - IDE 내장 미리보기 화면입니다.'); }, 500);
       }
     }
 
     function processData(jsonStr) {
       const parsed = JSON.parse(jsonStr);
       if (parsed.error) {
-        alert(parsed.error);
-        if(!globalData) return; 
+        setLoadingText('⚠️ ' + parsed.error, '데이터 없음');
+        if (!globalData) return;
       } else {
         for (const item in parsed) { parsed[item].sort((a,b) => new Date(a.date) - new Date(b.date)); }
         globalData = parsed;
@@ -230,20 +249,43 @@
         const metalKeys = Object.keys(globalData).filter(k => k !== '환율(KRW/USD)');
         activeMetals = new Set(metalKeys);
       }
-      
-      const keys = Object.keys(globalData);
-      if(keys.length > 0) allDatesArray = globalData[keys[0]].map(d => d.date);
 
+      const keys = Object.keys(globalData);
+      if (keys.length > 0) allDatesArray = globalData[keys[0]].map(d => d.date);
+
+      // ─── 1단계: 즉시 렌더 (KPI 카드 + 테이블) ─────────────────────
+      setLoadingText('KPI 카드 렌더링 중...', '② 화면 구성 중');
       buildTable();
       populateSelects();
       renderCheckboxes();
       renderCards();
-      drawTrendChart();
-      drawCorrChart();
-      
+
+      // 카드/테이블 즉시 노출
       document.getElementById('loading').classList.add('hidden');
       document.getElementById('volatility-section').classList.remove('hidden');
       document.getElementById('charts-section').classList.remove('hidden');
+
+      // ─── 2단계: 비동기 지연 렌더 (무거운 차트 연산 분리) ──────────
+      setTimeout(() => {
+        drawTrendChart(); // 예측 모델 연산 (선형/이동평균/지수평활)
+      }, 50);
+
+      setTimeout(() => {
+        drawCorrChart(); // 피어슨 상관계수 계산
+      }, 150);
+
+      // ─── 3단계: 신규 데이터 감지 (localStorage 날짜 비교) ─────────
+      const newLastDate = allDatesArray[allDatesArray.length - 1];
+      const prevLastDate = localStorage.getItem('lme_last_date');
+      localStorage.setItem('lme_last_date', newLastDate);
+
+      if (prevLastDate && prevLastDate !== newLastDate) {
+        const badge = document.getElementById('new-data-badge');
+        if (badge) {
+          badge.textContent = '🆕 ' + newLastDate + ' 신규 데이터 반영';
+          badge.classList.remove('hidden');
+        }
+      }
     }
 
     // 예측 모델 알고리즘 코어 함수
@@ -598,6 +640,9 @@
     }
 
     window.addEventListener('resize', () => { if(trendChartInstance) trendChartInstance.resize(); if(corrChartInstance) corrChartInstance.resize(); });
+
+    // 페이지 열리면 자동으로 데이터 요청 시작 (버튼 클릭 불필요)
+    window.addEventListener('load', loadData);
   </script>
 </body>
 </html>
