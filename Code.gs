@@ -204,32 +204,21 @@ function fetchPublicDataAPI() {
 
       Logger.log('데이터 수신 성공: ' + data.length + '건 확인됨.');
       const grouped = {};
-      const todayStr = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd');
       
-      // 매칭 맵 확장 (아연 관련 키워드 보강)
-      const nameMap = {
-        '구리': '구리', '동': '구리',
-        '납': '납', '연': '납',
-        '아연': '아연', '전기아연': '아연', '아연괴': '아연',
-        '니켈': '니켈',
-        '알루미늄': '알루미늄 합금',
-        '주석': '주석'
-      };
+      if (!hasDatedLMEPayload(data)) {
+        Logger.log('수집 중단: API 응답에 날짜 컬럼이 없습니다. 이 API는 1회성 6개 가격 파일이라 매일 LME 시계열 수집 용도로 사용할 수 없습니다.');
+        logPublicDataSample(data);
+        return null;
+      }
       
       data.forEach(itm => {
-        let dStr = itm['조사일자'] || itm['공표일자'] || itm['일자'] || itm['고시일자'] || todayStr;
+        let dStr = getApiDate(itm);
+        if (!dStr) return;
         dStr = dStr.replace(/\./g, '-').split(' ')[0];
-        if (dStr.length < 10) dStr = todayStr;
+        if (dStr.length < 10) return;
 
         const rawName = itm['물품분류이름'] || itm['품목명'] || itm['지수명'] || '';
-        let matchedHeader = null;
-        
-        for (const [apiName, headerName] of Object.entries(nameMap)) {
-          if (rawName.includes(apiName)) {
-            matchedHeader = headerName;
-            break;
-          }
-        }
+        const matchedHeader = matchMetalName(rawName);
         
         if (matchedHeader) {
           const price = Number(String(itm['종가'] || itm['가격'] || itm['지수값']).replace(/,/g, ''));
@@ -254,6 +243,55 @@ function fetchPublicDataAPI() {
     Logger.log('호출 에러: ' + e);
   }
   return null;
+}
+
+function getApiDate(item) {
+  return item['조사일자'] || item['공표일자'] || item['일자'] || item['고시일자'] || '';
+}
+
+function hasDatedLMEPayload(data) {
+  return data.some(item => Boolean(getApiDate(item)));
+}
+
+function matchMetalName(rawName) {
+  if (!rawName) return null;
+  const normalized = String(rawName).replace(/\s/g, '');
+  const exactMap = {
+    '구리': '구리',
+    '동': '구리',
+    '납': '납',
+    '연': '납',
+    '아연': '아연',
+    '전기아연': '아연',
+    '아연괴': '아연',
+    '니켈': '니켈',
+    '알루미늄': '알루미늄 합금',
+    '알루미늄합금': '알루미늄 합금',
+    '주석': '주석'
+  };
+  if (exactMap[normalized]) return exactMap[normalized];
+
+  const containsRules = [
+    ['전기아연', '아연'],
+    ['아연괴', '아연'],
+    ['아연', '아연'],
+    ['알루미늄', '알루미늄 합금'],
+    ['구리', '구리'],
+    ['니켈', '니켈'],
+    ['주석', '주석'],
+    ['납', '납']
+  ];
+  const found = containsRules.find(([keyword]) => normalized.includes(keyword));
+  return found ? found[1] : null;
+}
+
+function logPublicDataSample(data) {
+  const sample = data.slice(0, 6).map(item => {
+    const name = item['물품분류이름'] || item['품목명'] || item['지수명'] || '';
+    const price = item['종가'] || item['가격'] || item['지수값'] || '';
+    return name + '=' + price;
+  }).join(', ');
+  Logger.log('현재 API 샘플: ' + sample);
 }
 
 function fetchLMEData() {
@@ -334,6 +372,8 @@ function fetchLMEData() {
   Logger.log(`작업 결과: ${updatedCount}건 업데이트, ${appendedCount}건 신규 추가`);
   if (updatedCount > 0 || appendedCount > 0) {
     checkAnomaliesAndAlert(sheet);
+    // 신규 데이터 반영 시 케시 무효화
+    try { CacheService.getScriptCache().remove('lme_dash_v1'); Logger.log('대시보드 케시 지움'); } catch(e) {}
   }
   return true;
 }
@@ -407,6 +447,16 @@ function backfillExchangeRates() {
 }
 
 function getDashboardData() {
+  // CacheService: 반복 요청 시 Sheets 재독기 없이 캐시에서 반환 (~100-200ms)
+  const cache = CacheService.getScriptCache();
+  const CACHE_KEY = 'lme_dash_v1';
+  const cached = cache.get(CACHE_KEY);
+  if (cached) {
+    Logger.log('파시보드 케시 히트 → 빠른 반환');
+    return cached;
+  }
+
+  Logger.log('케시 미스 → Sheets에서 직접 읽기');
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const sheet = ss.getSheetByName(SHEET_NAME);
   if (!sheet) return JSON.stringify({error: 'No data'});
@@ -423,5 +473,8 @@ function getDashboardData() {
       if (row[c]) res[headers[c]].push({date: dStr, price: row[c]});
     }
   });
-  return JSON.stringify(res);
+  const result = JSON.stringify(res);
+  // 10분 케시 (데이터는 일 1회 업데이트 주기이므로 안전함)
+  try { cache.put(CACHE_KEY, result, 600); } catch(e) { Logger.log('케시 저장 실패 (케이터 크기 초과 가능): ' + e); }
+  return result;
 }
