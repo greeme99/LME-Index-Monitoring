@@ -119,3 +119,161 @@ test('화면: 피어슨 상관계수', () => {
   assert.ok(Math.abs(ctx.getPearson([1, 2, 3, 4], [2, 4, 6, 8]) - 1) < 1e-12);
   assert.ok(Math.abs(ctx.getPearson([1, 2, 3, 4], [8, 6, 4, 2]) + 1) < 1e-12);
 });
+
+// ---------- 2단계: 일일 시세·환율 연동 ----------
+test('일일 연동: 직전 평일·수집 요일', () => {
+  const { ctx } = loadServer();
+  assert.equal(ctx.previousWeekdayKey_('2026-12-29'), '2026-12-28'); // 화 → 월
+  assert.equal(ctx.previousWeekdayKey_('2026-12-28'), '2026-12-25'); // 월 → 금
+  assert.equal(ctx.previousWeekdayKey_('2026-12-27'), '2026-12-25'); // 일 → 금
+  assert.equal(ctx.previousWeekdayKey_('2027-01-01'), '2026-12-31');
+  assert.deepEqual([0, 1, 2, 3, 4, 5, 6].map(d => ctx.isCollectDayKst_(d)), [false, false, true, true, true, true, true]);
+  assert.equal(ctx.daysBetweenKeys_('2026-07-07', '2026-12-28'), 174);
+});
+
+test('일일 연동: Metals.Dev 응답 해석(LME 값 우선, 없으면 현물)', () => {
+  const { ctx } = loadServer();
+  const out = ctx.parseMetalsDev_({
+    status: 'success', unit: 'mt', currency: 'USD',
+    metals: { copper: 11800.123, lme_copper: 11850, lead: 2010, zinc: 3100, nickel: 15200, aluminum: 2900, gold: 4000 },
+    currencies: { KRW: 0.00068 }, timestamps: { metal: '2026-12-28T00:00:00Z' },
+  });
+  assert.deepEqual(JSON.parse(JSON.stringify(out.values)), { '구리': 11850, '납': 2010, '아연': 3100, '니켈': 15200, '알루미늄 합금': 2900 });
+  assert.throws(() => ctx.parseMetalsDev_({ status: 'failure', error_code: 1101, error_message: 'Unauthorized.' }), /1101 Unauthorized/);
+  assert.throws(() => ctx.parseMetalsDev_({ status: 'success', unit: 'toz', metals: {} }), /톤/);
+});
+
+test('일일 연동: 주석 파운드→톤 환산과 OilPriceAPI 응답 모양', () => {
+  const { ctx } = loadServer();
+  assert.equal(ctx.tinToUsdPerMt_(15, 'lb'), 33069.34);
+  assert.equal(ctx.tinToUsdPerMt_(33000, 'metric_ton'), 33000);
+  assert.equal(ctx.tinToUsdPerMt_(15, 'troy_ounce'), null);
+  assert.equal(ctx.tinToUsdPerMt_('', 'lb'), null);
+  assert.equal(ctx.parseOilPriceTin_({ status: 'success', data: { code: 'TIN_USD', price: 15, unit: 'lb' } }), 33069.34);
+  assert.equal(ctx.parseOilPriceTin_({ data: { prices: [{ code: 'COPPER_USD', price: 5 }, { code: 'TIN_USD', price: 15, unit: 'lb' }] } }), 33069.34);
+  assert.equal(ctx.parseOilPriceTin_({ data: { TIN_USD: { price: 15 } } }), 33069.34);
+  assert.equal(ctx.parseOilPriceTin_({ data: null }), null);
+});
+
+test('일일 연동: 환율 값 방향 판별과 행 합치기', () => {
+  const { ctx } = loadServer();
+  assert.equal(ctx.usdKrwFromCurrencies_({ KRW: 0.000680 }), 1470.6);
+  assert.equal(ctx.usdKrwFromCurrencies_({ KRW: 1452.34 }), 1452.3);
+  assert.equal(ctx.usdKrwFromCurrencies_({ KRW: 0.07701 }), null); // 범위 밖이면 쓰지 않음
+  const H = ['Date', '구리', '주석', '환율(KRW/USD)'];
+  assert.deepEqual(Array.from(ctx.mergeDailyRow_(H, ['2026-12-25', 1, 2, 3], '2026-12-25', { '구리': 9, '주석': null })), ['2026-12-25', 9, 2, 3]);
+  assert.deepEqual(Array.from(ctx.mergeDailyRow_(H, null, '2026-12-28', { '환율(KRW/USD)': 1450 })), ['2026-12-28', '', '', 1450]);
+});
+
+test('일일 연동: 키 값은 로그와 오류에서 가린다', () => {
+  const { ctx } = loadServer();
+  assert.equal(ctx.redactSecrets_('GET https://api.metals.dev/v1/latest?api_key=ABC123&currency=USD'), 'GET https://api.metals.dev/v1/latest?api_key=***&currency=USD');
+  assert.equal(ctx.redactSecrets_('Authorization: Token abc.DEF-1'), 'Authorization: Token ***');
+});
+
+function fakeSheet(rows) {
+  const data = rows.map(r => r.slice());
+  return {
+    data,
+    getLastRow: () => data.length,
+    getLastColumn: () => data[0].length,
+    appendRow: (r) => data.push(r.slice()),
+    insertSheet: null,
+    getRange(row, col, nRows = 1, nCols = 1) {
+      return {
+        getValues: () => data.slice(row - 1, row - 1 + nRows).map(r => r.slice(col - 1, col - 1 + nCols)),
+        setValues: (vals) => vals.forEach((v, i) => { data[row - 1 + i] = data[row - 1 + i] || []; v.forEach((x, j) => { data[row - 1 + i][col - 1 + j] = x; }); }),
+        sort: () => { const body = data.splice(row - 1, nRows); body.sort((a, b) => String(a[0]).localeCompare(String(b[0]))); data.splice(row - 1, 0, ...body); },
+      };
+    },
+    deleteRows: (start, n) => data.splice(start - 1, n),
+  };
+}
+
+function loadDaily({ props, responses, now = '2026-12-29T00:30:00Z', dataRows }) {
+  const sheets = {
+    Data: fakeSheet(dataRows || [['Date', '구리', '납', '아연', '니켈', '알루미늄 합금', '주석', '환율(KRW/USD)'],
+      ['2026-12-23', 1, 1, 1, 1, 1, 1, 1], ['2026-12-24', 1, 1, 1, 1, 1, 1, 1]]),
+  };
+  const fetched = [];
+  const mails = [];
+  const { ctx } = loadServer({
+    PropertiesService: { getScriptProperties: () => ({ getProperty: (k) => props[k] || null }) },
+    UrlFetchApp: {
+      fetch: (url, opts) => {
+        fetched.push({ url, opts });
+        const hit = responses.find(r => url.includes(r.match));
+        if (!hit) throw new Error('unexpected ' + url);
+        return { getResponseCode: () => hit.code || 200, getContentText: () => JSON.stringify(hit.body) };
+      },
+    },
+    SpreadsheetApp: {
+      getActiveSpreadsheet: () => ({
+        getSheetByName: (n) => sheets[n] || null,
+        insertSheet: (n) => (sheets[n] = fakeSheet([])),
+      }),
+    },
+    Session: { getScriptTimeZone: () => 'UTC' },
+    CacheService: { getScriptCache: () => ({ get: () => null, removeAll: () => {} }) },
+    MailApp: { sendEmail: (m) => mails.push(m) },
+    Utilities: {
+      sleep: () => {},
+      formatDate: (d, tz, fmt) => {
+        const t = new Date(d.getTime() + (tz === 'Asia/Seoul' ? 9 * 3600000 : 0));
+        if (fmt === 'u') return String(((t.getUTCDay() + 6) % 7) + 1);
+        if (fmt === 'yyyy-MM-dd HH:mm:ss') return t.toISOString().slice(0, 19).replace('T', ' ');
+        return t.toISOString().slice(0, 10);
+      },
+    },
+  });
+  ctx.Date = Date;
+  vm.runInContext(`Date = class extends Date { constructor(...a) { super(...(a.length ? a : [${JSON.stringify(now)}])); } static now() { return new Date().getTime(); } }`, ctx);
+  return { ctx, sheets, fetched, mails };
+}
+
+const MD_OK = { match: 'api.metals.dev', body: { status: 'success', unit: 'mt', currency: 'USD', metals: { copper: 11800, lead: 2000, zinc: 3100, nickel: 15000, aluminum: 2900 }, currencies: { KRW: 0.00069 } } };
+const TIN_OK = { match: 'oilpriceapi', body: { status: 'success', data: { code: 'TIN_USD', price: 15, unit: 'lb' } } };
+
+test('일일 연동: 화요일 아침 실행 → 월요일 행 추가, 키는 로그에 남지 않음', () => {
+  const { ctx, sheets, fetched } = loadDaily({ props: { METALS_DEV_API_KEY: 'SECRET1', OILPRICE_API_TOKEN: 'SECRET2' }, responses: [MD_OK, TIN_OK] });
+  assert.equal(ctx.fetchDailyMarketData(), '2026-12-28 추가');
+  const last = sheets.Data.data[sheets.Data.data.length - 1];
+  assert.deepEqual(last, ['2026-12-28', 11800, 2000, 3100, 15000, 2900, 33069.34, 1449.3]);
+  assert.equal(fetched[1].opts.headers.Authorization, 'Token SECRET2');
+  const log = sheets.IF_Log.data;
+  assert.equal(log[1][1], 'WARN'); // BOK 키가 없어 Metals.Dev 환율 사용
+  assert.ok(!JSON.stringify(log).includes('SECRET'));
+  // 같은 날 다시 실행하면 행을 늘리지 않고 갱신
+  assert.equal(ctx.runDailyFetchNow(), '2026-12-28 갱신');
+  assert.equal(sheets.Data.data.length, 4);
+});
+
+test('일일 연동: 일·월 아침은 건너뛰고, 키가 없거나 실패하면 FAIL 기록 후 오류', () => {
+  const mon = loadDaily({ props: {}, responses: [], now: '2026-12-28T00:30:00Z' });
+  assert.equal(mon.ctx.fetchDailyMarketData(), '건너뜀');
+  assert.equal(mon.fetched.length, 0);
+
+  const noKey = loadDaily({ props: {}, responses: [] });
+  assert.throws(() => noKey.ctx.runDailyFetchNow(), /METALS_DEV_API_KEY/);
+  assert.equal(noKey.sheets.IF_Log.data[1][1], 'FAIL');
+
+  const bad = loadDaily({ props: { METALS_DEV_API_KEY: 'SECRET1' }, responses: [{ match: 'api.metals.dev', code: 401, body: { status: 'failure', error_code: 1101, error_message: 'Unauthorized.' } }] });
+  assert.throws(() => bad.ctx.runDailyFetchNow(), /Metals\.Dev HTTP 401 Unauthorized/);
+  assert.equal(bad.sheets.Data.data.length, 3);
+});
+
+test('일일 연동: 주석 실패여도 5종은 저장, 오래 비었던 뒤 첫 값은 급등락 메일 생략', () => {
+  const { ctx, sheets, mails } = loadDaily({
+    props: { METALS_DEV_API_KEY: 'K', OILPRICE_API_TOKEN: 'T' },
+    responses: [MD_OK, { match: 'oilpriceapi', code: 429, body: { error: 'rate limit' } }],
+    dataRows: [['Date', '구리', '납', '아연', '니켈', '알루미늄 합금', '주석', '환율(KRW/USD)'],
+      ...Array.from({ length: 40 }, (_, i) => [`2026-05-${String(i % 28 + 1).padStart(2, '0')}`, 5000, 1000, 1000, 1000, 1000, 1000, 1300]).slice(0, 28),
+      ['2026-07-07', 5000, 1000, 1000, 1000, 1000, 1000, 1300]],
+  });
+  ctx.runDailyFetchNow();
+  const last = sheets.Data.data[sheets.Data.data.length - 1];
+  assert.equal(last[6], '');
+  assert.equal(last[1], 11800);
+  assert.ok(sheets.IF_Log.data[1][3].includes('주석 실패'));
+  assert.equal(mails.length, 0);
+});
