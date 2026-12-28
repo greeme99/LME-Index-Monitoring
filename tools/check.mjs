@@ -6,7 +6,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
 const root = new URL('..', import.meta.url);
-const codeGs = readFileSync(new URL('Code.gs', root), 'utf8');
+// Apps Script는 프로젝트의 .gs 파일을 하나의 전역 범위로 읽는다. 같은 순서로 이어 붙여 검사한다.
+const GS_FILES = ['Code.gs', 'DailyIF.gs'];
+const codeGs = GS_FILES.map(f => readFileSync(new URL(f, root), 'utf8')).join('\n');
 const indexHtml = readFileSync(new URL('Index.html', root), 'utf8');
 const inlineScripts = [...indexHtml.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(m => m[1]);
 const appScript = inlineScripts[inlineScripts.length - 1];
@@ -21,7 +23,7 @@ function loadServer(overrides = {}) {
     },
     ...overrides,
   });
-  vm.runInContext(codeGs, ctx, { filename: 'Code.gs' });
+  vm.runInContext(codeGs, ctx, { filename: 'Code.gs+DailyIF.gs' });
   return { ctx, logs };
 }
 
@@ -34,7 +36,10 @@ function loadClient() {
   return ctx;
 }
 
-test('Code.gs 문법', () => { new vm.Script(codeGs, { filename: 'Code.gs' }); });
+test('Code.gs·DailyIF.gs 문법', () => {
+  GS_FILES.forEach(f => new vm.Script(readFileSync(new URL(f, root), 'utf8'), { filename: f }));
+  new vm.Script(codeGs, { filename: 'all.gs' });
+});
 test('Index.html 인라인 스크립트 문법', () => {
   assert.ok(inlineScripts.length >= 1);
   inlineScripts.forEach((s, i) => new vm.Script(s, { filename: `Index.html#script${i}` }));
