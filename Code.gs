@@ -5,6 +5,34 @@ const HEADERS = ['Date', '구리', '납', '아연', '니켈', '알루미늄 합�
 // Phase 3 알림 수신 대상 (고정 이메일)
 const ALERT_EMAIL = 'greeme99@gmail.com';
 const ANOMALY_THRESHOLD = 0.05; // ±5% 기준
+const DASH_CACHE_KEY = 'lme_dash_v2';
+const DASH_CACHE_SECONDS = 600; // 데이터는 일 1회 갱신이므로 10분 캐시로 충분
+const CACHE_CHUNK_CHARS = 50000; // CacheService 값 1개 상한(100KB)보다 넉넉히 작게
+
+/**
+ * UrlFetchApp 호출을 최대 maxTries회 재시도한다(1초, 2초, 4초 대기).
+ * 네트워크 예외, 429, 5xx 응답만 재시도하고 4xx 응답은 그대로 돌려준다.
+ */
+function fetchWithRetry_(url, options, maxTries) {
+  const tries = maxTries || 3;
+  const opts = Object.assign({ muteHttpExceptions: true }, options || {});
+  let lastError = null;
+  for (let attempt = 1; attempt <= tries; attempt++) {
+    try {
+      const res = UrlFetchApp.fetch(url, opts);
+      const code = res.getResponseCode();
+      if (code !== 429 && code < 500) return res;
+      lastError = new Error('HTTP ' + code);
+    } catch (e) {
+      lastError = e;
+    }
+    if (attempt < tries) {
+      Logger.log('API 재시도 ' + attempt + '/' + (tries - 1) + ': ' + lastError);
+      Utilities.sleep(1000 * Math.pow(2, attempt - 1));
+    }
+  }
+  throw lastError;
+}
 
 function doGet(e) {
   const possibleNames = ['Index', 'index', 'Index.html', 'index.html'];
@@ -35,7 +63,7 @@ function getBOKExchangeRates(startDateStr, endDateStr) {
   const url = `https://ecos.bok.or.kr/api/StatisticSearch/${bokKey}/json/kr/1/1000/731Y001/D/${start}/${end}/0000001`;
   
   try {
-    const res = UrlFetchApp.fetch(url, {muteHttpExceptions: true});
+    const res = fetchWithRetry_(url);
     if (res.getResponseCode() === 200) {
        const json = JSON.parse(res.getContentText());
        if (json.StatisticSearch && json.StatisticSearch.row) {
@@ -129,7 +157,7 @@ function fetchHistoricalLMEData() {
   for (let page = 1; page <= 5; page++) {
     const url = baseUrl + '?serviceKey=' + apiKey + '&page=' + page + '&perPage=500&returnType=JSON';
     try {
-      const res = UrlFetchApp.fetch(url, { muteHttpExceptions: true });
+      const res = fetchWithRetry_(url);
       if (res.getResponseCode() === 200) {
         const data = JSON.parse(res.getContentText()).data;
         if (data && data.length > 0) items = items.concat(data);
@@ -190,7 +218,7 @@ function fetchPublicDataAPI() {
   
   try {
     Logger.log('공공데이터 API 호출 중...');
-    const res = UrlFetchApp.fetch(url, { muteHttpExceptions: true });
+    const res = fetchWithRetry_(url);
     const responseCode = res.getResponseCode();
     
     if (responseCode === 200) {
@@ -315,65 +343,58 @@ function fetchLMEData() {
   
   const lastRow = sheet.getLastRow();
   const values = sheet.getRange(1, 1, lastRow, HEADERS.length).getValues();
-  
+  const tz = Session.getScriptTimeZone();
+
+  // 날짜 → 시트 행 번호 색인 (날짜마다 전체 행을 다시 훑지 않도록 한 번만 만든다)
+  const rowByDate = {};
+  for (let i = 1; i < values.length; i++) {
+    rowByDate[toDateKey_(values[i][0], tz)] = i;
+  }
+
   let updatedCount = 0;
-  let appendedCount = 0;
+  const newRows = [];
 
   dates.forEach(date => {
-    let rowIndex = -1;
-    // 시트에 해당 날짜가 있는지 확인
-    for (let i = 1; i < values.length; i++) {
-      let d = values[i][0];
-      if (d instanceof Date) d = Utilities.formatDate(d, Session.getScriptTimeZone(), 'yyyy-MM-dd');
-      if (String(d) === date) {
-        rowIndex = i + 1;
-        break;
-      }
-    }
-
-    if (rowIndex !== -1) {
-      // 이미 날짜가 있는 경우: 비어있는 칸을 찾아 업데이트
-      let rowRange = sheet.getRange(rowIndex, 1, 1, HEADERS.length);
-      let rowValues = rowRange.getValues()[0];
+    const idx = rowByDate[date];
+    if (idx !== undefined) {
+      // 이미 날짜가 있는 경우: 비어있는 칸만 채움
+      const rowValues = values[idx];
       let changed = false;
-
       for (let i = 1; i < HEADERS.length - 1; i++) {
-        // 기존 값이 비어있고 수집된 데이터가 있는 경우에만 채움
         if (!rowValues[i] && groupedByDate[date][HEADERS[i]]) {
           rowValues[i] = groupedByDate[date][HEADERS[i]];
           changed = true;
         }
       }
-      
-      // 환율도 비어있으면 채움
       if (!rowValues[HEADERS.length - 1] && exchangeRates[date]) {
         rowValues[HEADERS.length - 1] = exchangeRates[date];
         changed = true;
       }
-
       if (changed) {
-        rowRange.setValues([rowValues]);
+        sheet.getRange(idx + 1, 1, 1, HEADERS.length).setValues([rowValues]);
         updatedCount++;
       }
     } else {
-      // 날짜가 없는 경우: 새 행 추가
+      // 날짜가 없는 경우: 모아서 한 번에 추가
       const newRow = [date];
       for (let i = 1; i < HEADERS.length - 1; i++) {
         newRow.push(groupedByDate[date][HEADERS[i]] || '');
       }
-      // 환율 추가
       newRow.push(exchangeRates[date] || '');
-      
-      sheet.appendRow(newRow);
-      appendedCount++;
+      newRows.push(newRow);
     }
   });
-  
+
+  if (newRows.length > 0) {
+    sheet.getRange(sheet.getLastRow() + 1, 1, newRows.length, HEADERS.length).setValues(newRows);
+  }
+  const appendedCount = newRows.length;
+
   Logger.log(`작업 결과: ${updatedCount}건 업데이트, ${appendedCount}건 신규 추가`);
   if (updatedCount > 0 || appendedCount > 0) {
     checkAnomaliesAndAlert(sheet);
     // 신규 데이터 반영 시 케시 무효화
-    try { CacheService.getScriptCache().remove('lme_dash_v1'); Logger.log('대시보드 케시 지움'); } catch(e) {}
+    try { cacheRemoveLarge_(CacheService.getScriptCache(), DASH_CACHE_KEY); Logger.log('대시보드 캐시 지움'); } catch(e) {}
   }
   return true;
 }
@@ -446,35 +467,86 @@ function backfillExchangeRates() {
   return `${updatedCount}건의 환율 데이터가 업데이트되었습니다.`;
 }
 
-function getDashboardData() {
-  // CacheService: 반복 요청 시 Sheets 재독기 없이 캐시에서 반환 (~100-200ms)
-  const cache = CacheService.getScriptCache();
-  const CACHE_KEY = 'lme_dash_v1';
-  const cached = cache.get(CACHE_KEY);
-  if (cached) {
-    Logger.log('파시보드 케시 히트 → 빠른 반환');
-    return cached;
+/**
+ * 시트 값(첫 열 = 날짜)을 날짜 정렬된 열 묶음으로 바꾼다.
+ * 반환: { dates: ['yyyy-MM-dd', ...], series: { 헤더: [값 또는 null, ...] } }
+ * 모든 시계열은 dates와 같은 길이·같은 순서라서 화면에서 날짜가 어긋나지 않는다.
+ */
+function buildDashboardPayload_(headers, rows, tz) {
+  const byDate = {};
+  rows.forEach(row => {
+    const key = toDateKey_(row[0], tz);
+    if (!key) return;
+    byDate[key] = row; // 같은 날짜가 여러 줄이면 마지막 줄을 쓴다
+  });
+  const dates = Object.keys(byDate).sort();
+  const series = {};
+  for (let c = 1; c < headers.length; c++) {
+    const name = String(headers[c] || '').trim();
+    if (!name) continue;
+    series[name] = dates.map(d => {
+      const v = Number(byDate[d][c]);
+      return byDate[d][c] === '' || byDate[d][c] === null || !isFinite(v) || v === 0 ? null : v;
+    });
   }
+  // 값이 하나도 없는 열은 뺀다
+  Object.keys(series).forEach(k => { if (series[k].every(v => v === null)) delete series[k]; });
+  return { dates: dates, series: series };
+}
 
-  Logger.log('케시 미스 → Sheets에서 직접 읽기');
+function toDateKey_(value, tz) {
+  if (value instanceof Date) return Utilities.formatDate(value, tz, 'yyyy-MM-dd');
+  const s = String(value || '').trim().replace(/\./g, '-').split(' ')[0];
+  return /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : '';
+}
+
+/** 100KB를 넘는 문자열도 여러 조각으로 나눠 캐시한다. */
+function cachePutLarge_(cache, key, text, seconds) {
+  const parts = {};
+  const count = Math.ceil(text.length / CACHE_CHUNK_CHARS) || 1;
+  for (let i = 0; i < count; i++) {
+    parts[key + '_' + i] = text.substring(i * CACHE_CHUNK_CHARS, (i + 1) * CACHE_CHUNK_CHARS);
+  }
+  parts[key] = String(count);
+  cache.putAll(parts, seconds);
+}
+
+function cacheGetLarge_(cache, key) {
+  const count = Number(cache.get(key));
+  if (!count) return null;
+  const keys = [];
+  for (let i = 0; i < count; i++) keys.push(key + '_' + i);
+  const got = cache.getAll(keys);
+  let text = '';
+  for (let i = 0; i < count; i++) {
+    const part = got[key + '_' + i];
+    if (part === undefined || part === null) return null; // 일부 조각이 만료됨
+    text += part;
+  }
+  return text;
+}
+
+function cacheRemoveLarge_(cache, key) {
+  const count = Number(cache.get(key)) || 0;
+  const keys = [key];
+  for (let i = 0; i < count; i++) keys.push(key + '_' + i);
+  cache.removeAll(keys);
+}
+
+function getDashboardData() {
+  const cache = CacheService.getScriptCache();
+  const cached = cacheGetLarge_(cache, DASH_CACHE_KEY);
+  if (cached) return cached;
+
   const ss = SpreadsheetApp.getActiveSpreadsheet();
   const sheet = ss.getSheetByName(SHEET_NAME);
-  if (!sheet) return JSON.stringify({error: 'No data'});
+  if (!sheet) return JSON.stringify({error: '데이터 시트가 없습니다.'});
   const lastRow = sheet.getLastRow();
-  if (lastRow < 2) return JSON.stringify({error: 'Empty'});
-  const headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0];
-  const raw = sheet.getRange(2, 1, lastRow - 1, headers.length).getValues();
-  const res = {};
-  for (let i = 1; i < headers.length; i++) res[headers[i]] = [];
-  raw.forEach(row => {
-    let dStr = row[0];
-    if (dStr instanceof Date) dStr = Utilities.formatDate(dStr, Session.getScriptTimeZone(), 'yyyy-MM-dd');
-    for (let c = 1; c < headers.length; c++) {
-      if (row[c]) res[headers[c]].push({date: dStr, price: row[c]});
-    }
-  });
-  const result = JSON.stringify(res);
-  // 10분 케시 (데이터는 일 1회 업데이트 주기이므로 안전함)
-  try { cache.put(CACHE_KEY, result, 600); } catch(e) { Logger.log('케시 저장 실패 (케이터 크기 초과 가능): ' + e); }
+  if (lastRow < 2) return JSON.stringify({error: '저장된 시세가 없습니다.'});
+  const lastCol = sheet.getLastColumn();
+  const headers = sheet.getRange(1, 1, 1, lastCol).getValues()[0];
+  const rows = sheet.getRange(2, 1, lastRow - 1, lastCol).getValues();
+  const result = JSON.stringify(buildDashboardPayload_(headers, rows, Session.getScriptTimeZone()));
+  try { cachePutLarge_(cache, DASH_CACHE_KEY, result, DASH_CACHE_SECONDS); } catch(e) { Logger.log('캐시 저장 실패: ' + e); }
   return result;
 }
