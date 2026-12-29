@@ -143,7 +143,7 @@ test('일일 연동: Metals.Dev 응답 해석(LME 값 우선, 없으면 현물)'
     metals: { copper: 11800.123, lme_copper: 11850, lead: 2010, zinc: 3100, nickel: 15200, aluminum: 2900, gold: 4000 },
     currencies: { KRW: 0.00068 }, timestamps: { metal: '2026-12-28T00:00:00Z' },
   });
-  assert.deepEqual(JSON.parse(JSON.stringify(out.values)), { '구리': 11850, '납': 2010, '아연': 3100, '니켈': 15200, '알루미늄 합금': 2900 });
+  assert.deepEqual(JSON.parse(JSON.stringify(out.values)), { '구리': 11850, '납': 2010, '아연': 3100, '니켈': 15200, '알루미늄': 2900 });
   assert.throws(() => ctx.parseMetalsDev_({ status: 'failure', error_code: 1101, error_message: 'Unauthorized.' }), /1101 Unauthorized/);
   assert.throws(() => ctx.parseMetalsDev_({ status: 'success', unit: 'toz', metals: {} }), /톤/);
 });
@@ -197,7 +197,7 @@ function fakeSheet(rows) {
 
 function loadDaily({ props, responses, now = '2026-12-29T00:30:00Z', dataRows }) {
   const sheets = {
-    Data: fakeSheet(dataRows || [['Date', '구리', '납', '아연', '니켈', '알루미늄 합금', '주석', '환율(KRW/USD)'],
+    Data: fakeSheet(dataRows || [['Date', '구리', '납', '아연', '니켈', '알루미늄', '주석', '환율(KRW/USD)'],
       ['2026-12-23', 1, 1, 1, 1, 1, 1, 1], ['2026-12-24', 1, 1, 1, 1, 1, 1, 1]]),
   };
   const fetched = [];
@@ -271,7 +271,7 @@ test('일일 연동: 주석 실패여도 5종은 저장, 오래 비었던 뒤 �
   const { ctx, sheets, mails } = loadDaily({
     props: { METALS_DEV_API_KEY: 'K', OILPRICE_API_TOKEN: 'T' },
     responses: [MD_OK, { match: 'oilpriceapi', code: 429, body: { error: 'rate limit' } }],
-    dataRows: [['Date', '구리', '납', '아연', '니켈', '알루미늄 합금', '주석', '환율(KRW/USD)'],
+    dataRows: [['Date', '구리', '납', '아연', '니켈', '알루미늄', '주석', '환율(KRW/USD)'],
       ...Array.from({ length: 40 }, (_, i) => [`2026-05-${String(i % 28 + 1).padStart(2, '0')}`, 5000, 1000, 1000, 1000, 1000, 1000, 1300]).slice(0, 28),
       ['2026-07-07', 5000, 1000, 1000, 1000, 1000, 1000, 1300]],
   });
