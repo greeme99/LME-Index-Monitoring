@@ -172,12 +172,17 @@
                     <option value="krr">커널 릿지 (Kernel Ridge, RBF)</option>
                   </optgroup>
                 </select>
-                <select id="trendRange" aria-label="조회 기간" onchange="drawTrendChart()" class="bg-t_card text-t_main border border-t_border rounded-lg px-2 py-1.5 outline-none cursor-pointer text-sm shadow-sm font-medium">
-                  <option value="14">최근 2주</option>
-                  <option value="30" selected>최근 1개월</option>
-                  <option value="60">최근 2개월</option>
+                <select id="trendRange" aria-label="조회 기간" onchange="onTrendRangeChange()" class="bg-t_card text-t_main border border-t_border rounded-lg px-2 py-1.5 outline-none cursor-pointer text-sm shadow-sm font-medium">
+                  <option value="1" selected>최근 1개월</option>
+                  <option value="3">최근 3개월</option>
+                  <option value="6">최근 6개월</option>
                   <option value="0">전체 기록</option>
+                  <option value="custom">기타 (직접 입력)</option>
                 </select>
+                <span id="trendRangeCustomBox" class="hidden flex items-center gap-1">
+                  <input id="trendRangeCustom" type="number" min="1" max="120" step="1" value="12" aria-label="조회 기간 직접 입력(개월)" onchange="drawTrendChart()" class="w-16 bg-t_card text-t_main border border-t_border rounded-lg px-2 py-1.5 outline-none text-sm shadow-sm font-medium">
+                  <span class="text-sm text-t_sub">개월</span>
+                </span>
               </div>
             </div>
             
@@ -717,11 +722,34 @@
       sel2.value = keys.includes(keep2) ? keep2 : (keys[1] || keys[0]);
     }
 
+    // 조회 기간(개월). 0이면 전체 기록, '기타'는 입력칸 값(1~120개월)
+    function trendRangeMonths_() {
+      const sel = document.getElementById('trendRange').value;
+      if (sel !== 'custom') return parseInt(sel, 10) || 0;
+      const v = parseInt(document.getElementById('trendRangeCustom').value, 10);
+      return Math.min(120, Math.max(1, Number.isFinite(v) ? v : 1));
+    }
+
+    function onTrendRangeChange() {
+      const custom = document.getElementById('trendRange').value === 'custom';
+      document.getElementById('trendRangeCustomBox').classList.toggle('hidden', !custom);
+      drawTrendChart();
+    }
+
+    // 마지막 날짜에서 months개월 전(같은 날, 없으면 그 달 말일) 이후 첫 위치. 0이면 처음부터, 최소 2개 점은 남긴다
+    function rangeStartIdx_(dates, months) {
+      if (!months || dates.length === 0) return 0;
+      const last = new Date(dates[dates.length - 1] + 'T00:00:00Z');
+      const y = last.getUTCFullYear(), m = last.getUTCMonth() - months;
+      const lastDay = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
+      const cut = new Date(Date.UTC(y, m, Math.min(last.getUTCDate(), lastDay))).toISOString().slice(0, 10);
+      const i = dates.findIndex(d => d >= cut);
+      return Math.max(0, Math.min(i, dates.length - 2));
+    }
+
     function drawTrendChart() {
       if (!globalData || allDatesArray.length === 0) return;
-      const rangeVal = parseInt(document.getElementById('trendRange').value, 10);
-      const n = rangeVal > 0 ? Math.min(rangeVal, allDatesArray.length) : allDatesArray.length;
-      const startIdx = allDatesArray.length - n;
+      const startIdx = rangeStartIdx_(allDatesArray, trendRangeMonths_());
       const actualLabels = allDatesArray.slice(startIdx);
 
       const FUTURE_DAYS = 30; // 영업일 기준
