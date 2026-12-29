@@ -241,6 +241,7 @@
     let allDatesArray = [];
     let activeMetals = new Set();
     const RATE_KEY = '환율(KRW/USD)';
+    const RATE_AXIS = { min: 1000, max: 2000 }; // 환율 축 고정 범위(원)
     const THEME_STORAGE_KEY = 'lme_theme';
 
     const COLORS = {
@@ -743,7 +744,7 @@
       const scalesConfig = {
         x: { display: true, ticks: { maxTicksLimit: 12 } },
         y: { type: 'linear', display: true, position: 'left' },
-        y_rate: { type: 'linear', display: false, position: 'right' }
+        y_rate: { type: 'linear', display: true, position: 'right', min: RATE_AXIS.min, max: RATE_AXIS.max, title: { display: true, text: RATE_KEY }, grid: { drawOnChartArea: false } }
       };
       if (needsDualAxis) scalesConfig.y1 = { type: 'linear', display: true, position: 'right', grid: { drawOnChartArea: false } };
 
@@ -810,8 +811,8 @@
           plugins: { legend: { position: 'top', labels: { usePointStyle: true, boxWidth: 8 } } },
           scales: {
             x: { display: true, ticks: { maxTicksLimit: 8 } },
-            y: { type: 'linear', display: true, position: 'left', title: { display: true, text: meta1, color: colorOf(meta1) } },
-            y1: { type: 'linear', display: true, position: 'right', title: { display: true, text: meta2, color: colorOf(meta2) }, grid: { drawOnChartArea: false } }
+            y: { type: 'linear', display: true, position: 'left', title: { display: true, text: meta1, color: colorOf(meta1) }, ...(meta1 === RATE_KEY ? RATE_AXIS : {}) },
+            y1: { type: 'linear', display: true, position: 'right', title: { display: true, text: meta2, color: colorOf(meta2) }, grid: { drawOnChartArea: false }, ...(meta2 === RATE_KEY ? RATE_AXIS : {}) }
           }
         }
       });

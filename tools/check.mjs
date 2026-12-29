@@ -337,3 +337,14 @@ test('일일 연동: 주석 실패여도 5종은 저장, 오래 비었던 뒤 �
   assert.ok(sheets.IF_Log.data[1][3].includes('주석 실패'));
   assert.equal(mails.length, 0);
 });
+
+test('그래프: 환율 축은 1000~2000원으로 고정', () => {
+  const ctx = loadClient();
+  const axis = vm.runInContext('RATE_AXIS', ctx);
+  assert.equal(axis.min, 1000);
+  assert.equal(axis.max, 2000);
+  // 통합 트렌드의 환율 축과 1:1 진단에서 환율을 고른 쪽 축이 이 범위를 쓴다
+  assert.match(appScript, /y_rate: \{[^}]*display: true[^}]*min: RATE_AXIS\.min, max: RATE_AXIS\.max/);
+  assert.match(appScript, /meta1 === RATE_KEY \? RATE_AXIS/);
+  assert.match(appScript, /meta2 === RATE_KEY \? RATE_AXIS/);
+});
