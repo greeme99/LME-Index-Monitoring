@@ -343,8 +343,6 @@ test('그래프: 환율 축은 1000~2000원으로 고정', () => {
   const axis = vm.runInContext('RATE_AXIS', ctx);
   assert.equal(axis.min, 1000);
   assert.equal(axis.max, 2000);
-  // 통합 트렌드의 환율 축과 1:1 진단에서 환율을 고른 쪽 축이 이 범위를 쓴다
+  // 통합 트렌드 모니터 그래프의 환율 축이 이 범위를 쓴다
   assert.match(appScript, /y_rate: \{[^}]*display: true[^}]*min: RATE_AXIS\.min, max: RATE_AXIS\.max/);
-  assert.match(appScript, /meta1 === RATE_KEY \? RATE_AXIS/);
-  assert.match(appScript, /meta2 === RATE_KEY \? RATE_AXIS/);
 });
