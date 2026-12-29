@@ -17,7 +17,7 @@ const METALS_DEV_KEYS = {
   '납': ['lme_lead', 'lead'],
   '아연': ['lme_zinc', 'zinc'],
   '니켈': ['lme_nickel', 'nickel'],
-  '알루미늄 합금': ['lme_aluminum', 'aluminum'],
+  '알루미늄': ['lme_aluminum', 'aluminum'],
 };
 
 /** 'yyyy-MM-dd' 기준으로 바로 앞 평일(월~금) 날짜를 돌려준다. */

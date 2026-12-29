@@ -1,6 +1,6 @@
 const SHEET_NAME = 'Data';
 // Phase 3: 환율 컬럼 추가
-const HEADERS = ['Date', '구리', '납', '아연', '니켈', '알루미늄 합금', '주석', '환율(KRW/USD)'];
+const HEADERS = ['Date', '구리', '납', '아연', '니켈', '알루미늄', '주석', '환율(KRW/USD)'];
 
 // Phase 3 알림 수신 대상 (고정 이메일)
 const ALERT_EMAIL = 'greeme99@gmail.com';
@@ -178,7 +178,7 @@ function fetchHistoricalLMEData() {
     '납': '납',
     '아연': '아연',
     '니켈': '니켈',
-    '알루미늄': '알루미늄 합금',
+    '알루미늄': '알루미늄',
     '주석': '주석'
   };
 
@@ -297,8 +297,8 @@ function matchMetalName(rawName) {
     '전기아연': '아연',
     '아연괴': '아연',
     '니켈': '니켈',
-    '알루미늄': '알루미늄 합금',
-    '알루미늄합금': '알루미늄 합금',
+    '알루미늄': '알루미늄',
+    '알루미늄합금': '알루미늄',
     '주석': '주석'
   };
   if (exactMap[normalized]) return exactMap[normalized];
@@ -307,7 +307,7 @@ function matchMetalName(rawName) {
     ['전기아연', '아연'],
     ['아연괴', '아연'],
     ['아연', '아연'],
-    ['알루미늄', '알루미늄 합금'],
+    ['알루미늄', '알루미늄'],
     ['구리', '구리'],
     ['니켈', '니켈'],
     ['주석', '주석'],
