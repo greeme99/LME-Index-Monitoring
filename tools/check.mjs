@@ -119,6 +119,61 @@ test('화면: 예측 모델이 숫자 30개를 돌려준다', () => {
   assert.ok(Math.abs(lr - 9300) < 1e-6);
 });
 
+test('화면: ML 예측 모델 3종이 양수 30개를 돌려준다', () => {
+  const ctx = loadClient();
+  // 잡음이 섞인 완만한 상승 + 주기 패턴(결정적)
+  const data = Array.from({ length: 120 }, (_, i) => 9000 * Math.exp(0.001 * i) * (1 + 0.01 * Math.sin(i / 3)));
+  for (const m of ['ridge', 'knn', 'krr']) {
+    const p = ctx.getForecast(data, m, 30);
+    assert.equal(p.length, 30, m);
+    assert.ok(p.every(v => Number.isFinite(v) && v > 0), m);
+    // 하루 변동 상한(±5%) 안에서 이어진다
+    let prev = data[data.length - 1];
+    for (const v of p) { assert.ok(Math.abs(Math.log(v / prev)) <= 0.05 + 1e-12, m); prev = v; }
+    // 같은 입력이면 같은 결과(결정적)
+    assert.deepEqual(Array.from(ctx.getForecast(data, m, 30)), Array.from(p), m);
+  }
+});
+
+test('화면: 릿지 자기회귀는 일정한 상승률을 이어 간다', () => {
+  const ctx = loadClient();
+  const data = Array.from({ length: 60 }, (_, i) => 1000 * Math.exp(0.002 * i));
+  const p = ctx.getForecast(data, 'ridge', 5);
+  const expected = data[data.length - 1] * Math.exp(0.002 * 5);
+  assert.ok(Math.abs(p[4] - expected) / expected < 1e-6, String(p[4]));
+});
+
+test('화면: k-NN은 반복되는 패턴의 다음 움직임을 따른다', () => {
+  const ctx = loadClient();
+  // 수익률이 +1%,+1%,-1%,-1% 를 반복 → 마지막 4일 뒤에 올 움직임을 맞혀야 한다
+  const pattern = [0.01, 0.01, -0.01, -0.01];
+  const data = [1000];
+  for (let i = 0; i < 80; i++) data.push(data[data.length - 1] * Math.exp(pattern[i % 4]));
+  const p = ctx.getForecast(data, 'knn', 4);
+  const next = [80, 81, 82, 83].map(i => pattern[i % 4]);
+  let price = data[data.length - 1];
+  next.forEach((r, i) => { price *= Math.exp(r); assert.ok(Math.abs(p[i] - price) / price < 1e-3, `${i}: ${p[i]} vs ${price}`); });
+});
+
+test('화면: ML 모델은 데이터 공백 같은 큰 점프에 끌려가지 않는다', () => {
+  const ctx = loadClient();
+  const data = Array.from({ length: 100 }, (_, i) => 1000 * (1 + 0.005 * Math.sin(i)));
+  data.push(data[data.length - 1] * 0.85); // 몇 달 건너뛴 뒤 -15%
+  for (const m of ['ridge', 'knn', 'krr']) {
+    const p = ctx.getForecast(data, m, 30);
+    const last = data[data.length - 1];
+    assert.ok(Math.abs(p[29] / last - 1) < 0.08, `${m}: ${p[29]} vs ${last}`);
+  }
+});
+
+test('화면: ML 모델은 데이터가 적으면 이중 지수평활로 대신한다', () => {
+  const ctx = loadClient();
+  const data = [100, 101, 102, 103, 104, 105, 106, 107];
+  for (const m of ['ridge', 'knn', 'krr']) {
+    assert.deepEqual(Array.from(ctx.getForecast(data, m, 5)), Array.from(ctx.getForecast(data, 'des', 5)), m);
+  }
+});
+
 test('화면: 피어슨 상관계수', () => {
   const ctx = loadClient();
   assert.ok(Math.abs(ctx.getPearson([1, 2, 3, 4], [2, 4, 6, 8]) - 1) < 1e-12);

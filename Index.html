@@ -95,7 +95,7 @@
         </div>
         <div class="space-y-4 text-t_sub text-sm md:text-base leading-relaxed">
           <p><strong class="text-t_accent">🔹 다중 트렌드 및 AI 가격 예측</strong><br/>
-          셀렉트 박스에서 원하는 회귀 예측 모델(선형/이동평균/지수평활 등)을 선택해 추세를 점선으로 확인합니다. 고단가/저단가 금속을 함께 클릭하면 Y축(Dual)을 나눕니다.</p>
+          셀렉트 박스에서 원하는 회귀 예측 모델(선형/이동평균/지수평활 등)을 선택해 추세를 점선으로 확인합니다. 고단가/저단가 금속을 함께 클릭하면 Y축(Dual)을 나눕니다.<br/>ML 기반 모델 3종은 최근 120일의 일간 수익률(로그)로 학습해 하루씩 이어서 예측합니다. 릿지 자기회귀는 최근 5일 흐름의 선형 관계를, k-최근접 패턴은 과거에 비슷했던 5일 흐름 다음의 움직임을, 커널 릿지는 비선형 관계를 반영합니다. 데이터가 부족하면 이중 지수평활로 대신합니다.</p>
           <p><strong class="text-t_accent">🔹 스마트 상관성 진단</strong><br/>
           1:1 진단 차트 하단에는 피어슨 상관계수(r) 기반의 자동 통계 해석 코멘트가 실시간으로 달립니다.</p>
           <p class="mt-6 border-t border-t_border pt-4 text-center">우측 상단 <strong>X</strong>를 눌러 닫기</p>
@@ -166,6 +166,11 @@
                   <option value="ma">적응형 이동평균 (Moving Avg)</option>
                   <option value="des">이중 지수평활 (Double Exp)</option>
                   <option value="tes">삼중 지수평활 (Triple Exp)</option>
+                  <optgroup label="ML 기반 (최근 120일 학습)">
+                    <option value="ridge">릿지 자기회귀 (Ridge AR)</option>
+                    <option value="knn">k-최근접 패턴 (k-NN)</option>
+                    <option value="krr">커널 릿지 (Kernel Ridge, RBF)</option>
+                  </optgroup>
                 </select>
                 <select id="trendRange" aria-label="조회 기간" onchange="drawTrendChart()" class="bg-t_card text-t_main border border-t_border rounded-lg px-2 py-1.5 outline-none cursor-pointer text-sm shadow-sm font-medium">
                   <option value="14">최근 2주</option>
@@ -395,10 +400,138 @@
       return { slope, intercept };
     }
 
+    // ===== ML 기반 예측 (외부 라이브러리 없이 브라우저에서 계산) =====
+    // 공통: 가격을 일간 로그수익률로 바꿔 최근 ML_LAGS일 흐름 → 다음 날 수익률을 학습하고,
+    // 하루씩 예측을 이어 붙여(재귀 예측) 가격으로 되돌린다. 하루 변동은 ±ML_MAX_STEP으로 제한.
+    const ML_MODELS = ['ridge', 'knn', 'krr'];
+    const ML_TRAIN_POINTS = 120;
+    const ML_LAGS = 5;
+    const ML_MIN_SAMPLES = 10;
+    const ML_MAX_STEP = 0.05;
+
+    function logReturns_(data) {
+      const r = [];
+      for (let i = 1; i < data.length; i++) {
+        if (data[i] > 0 && data[i - 1] > 0) r.push(Math.log(data[i] / data[i - 1]));
+      }
+      return r;
+    }
+
+    // 데이터 공백(예: 몇 달 건너뜀) 같은 튀는 수익률이 학습을 흔들지 않도록
+    // 중앙값 ± 4×MAD(로버스트 표준편차) 밖의 값은 경계값으로 자른다
+    function clipOutliers_(r) {
+      if (r.length < 5) return r;
+      const sorted = r.slice().sort((a, b) => a - b);
+      const med = sorted[Math.floor(sorted.length / 2)];
+      const dev = r.map(v => Math.abs(v - med)).sort((a, b) => a - b);
+      const scale = 1.4826 * dev[Math.floor(dev.length / 2)];
+      if (!(scale > 0)) return r;
+      const lo = med - 4 * scale, hi = med + 4 * scale;
+      return r.map(v => Math.max(lo, Math.min(hi, v)));
+    }
+
+    function lagSamples_(r, p) {
+      const X = [], y = [];
+      for (let t = p; t < r.length; t++) { X.push(r.slice(t - p, t)); y.push(r[t]); }
+      return { X, y };
+    }
+
+    // 가우스 소거(부분 피벗)로 A·x = b를 푼다. 특이행렬이면 null
+    function solveLinear_(A, b) {
+      const n = b.length;
+      const M = A.map((row, i) => row.slice().concat([b[i]]));
+      for (let c = 0; c < n; c++) {
+        let piv = c;
+        for (let r = c + 1; r < n; r++) if (Math.abs(M[r][c]) > Math.abs(M[piv][c])) piv = r;
+        const tmp = M[c]; M[c] = M[piv]; M[piv] = tmp;
+        const d = M[c][c];
+        if (Math.abs(d) < 1e-15) return null;
+        for (let r = 0; r < n; r++) {
+          if (r === c) continue;
+          const f = M[r][c] / d;
+          if (f !== 0) for (let k = c; k <= n; k++) M[r][k] -= f * M[c][k];
+        }
+      }
+      return M.map((row, i) => row[n] / row[i]);
+    }
+
+    const mean_ = (a) => a.reduce((s, v) => s + v, 0) / (a.length || 1);
+    const sqDist_ = (a, b) => a.reduce((s, v, i) => s + (v - b[i]) * (v - b[i]), 0);
+
+    // 릿지 자기회귀: 다음 수익률 = 평균 + Σ w·(최근 수익률 - 평균). 규제 강도는 데이터 크기에 맞춰 자동
+    function fitRidge_(X, y) {
+      const p = X[0].length, n = X.length;
+      const xm = Array.from({ length: p }, (_, j) => mean_(X.map(row => row[j])));
+      const ym = mean_(y);
+      const A = Array.from({ length: p }, () => new Array(p).fill(0));
+      const b = new Array(p).fill(0);
+      for (let i = 0; i < n; i++) {
+        const xc = X[i].map((v, j) => v - xm[j]);
+        for (let a = 0; a < p; a++) {
+          b[a] += xc[a] * (y[i] - ym);
+          for (let c = 0; c < p; c++) A[a][c] += xc[a] * xc[c];
+        }
+      }
+      const lambda = 0.5 * (A.reduce((s, row, i) => s + row[i], 0) / p) + 1e-12;
+      for (let a = 0; a < p; a++) A[a][a] += lambda;
+      const w = solveLinear_(A, b) || new Array(p).fill(0);
+      return (x) => ym + x.reduce((s, v, j) => s + w[j] * (v - xm[j]), 0);
+    }
+
+    // k-최근접 패턴: 최근 흐름과 가장 비슷한 과거 k개 구간의 '다음 날' 수익률을 거리 가중 평균
+    function fitKnn_(X, y) {
+      const k = Math.min(5, X.length);
+      return (x) => {
+        const near = X.map((row, i) => ({ d: Math.sqrt(sqDist_(row, x)), v: y[i] }))
+          .sort((a, b) => a.d - b.d).slice(0, k);
+        let ws = 0, s = 0;
+        near.forEach(o => { const w = 1 / (o.d + 1e-6); ws += w; s += w * o.v; });
+        return s / ws;
+      };
+    }
+
+    // 커널 릿지(RBF): 비선형 관계를 학습. 폭(σ²)은 표본 간 거리의 중앙값으로 자동 설정
+    function fitKrr_(X, y) {
+      const n = X.length;
+      const ym = mean_(y);
+      const d2 = [];
+      for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) d2.push(sqDist_(X[i], X[j]));
+      d2.sort((a, b) => a - b);
+      const sigma2 = (d2.length ? d2[Math.floor(d2.length / 2)] : 1) || 1e-8;
+      const kern = (a, b) => Math.exp(-sqDist_(a, b) / (2 * sigma2));
+      const lambda = 0.5;
+      const K = X.map((a, i) => X.map((b, j) => kern(a, b) + (i === j ? lambda : 0)));
+      const alpha = solveLinear_(K, y.map(v => v - ym));
+      if (!alpha) return () => ym;
+      return (x) => ym + X.reduce((s, xi, i) => s + alpha[i] * kern(xi, x), 0);
+    }
+
+    // ML 예측: 학습이 어려울 만큼 데이터가 적으면 null(호출 쪽에서 이중 지수평활로 대신)
+    function mlForecast_(data, type, futureDays) {
+      const prices = data.filter(v => v > 0);
+      const r = clipOutliers_(logReturns_(prices));
+      if (r.length < ML_LAGS + ML_MIN_SAMPLES) return null;
+      const { X, y } = lagSamples_(r, ML_LAGS);
+      const model = type === 'ridge' ? fitRidge_(X, y) : type === 'knn' ? fitKnn_(X, y) : fitKrr_(X, y);
+      const hist = r.slice(-ML_LAGS);
+      let price = prices[prices.length - 1];
+      const preds = [];
+      for (let i = 0; i < futureDays; i++) {
+        let step = model(hist.slice(-ML_LAGS));
+        if (!Number.isFinite(step)) step = 0;
+        step = Math.max(-ML_MAX_STEP, Math.min(ML_MAX_STEP, step));
+        hist.push(step);
+        price *= Math.exp(step);
+        preds.push(price);
+      }
+      return preds;
+    }
+
     function getForecast(data, type, futureDays) {
       const n = data.length;
       const preds = [];
       if (n < 2) { for(let i=0;i<futureDays;i++) preds.push(data[n-1]||0); return preds; }
+      if (ML_MODELS.includes(type)) return mlForecast_(data, type, futureDays) || getForecast(data, 'des', futureDays);
       
       if (type === 'lr') {
         // 선형 회귀
@@ -583,9 +716,9 @@
           borderWidth: 2.5, tension: 0.3, pointRadius: 0, pointHoverRadius: 5, fill: false, spanGaps: true, yAxisID
         });
 
-        // 예측: 값이 있는 최근 30개로 학습, 마지막 실제값에서 이어 그린다
+        // 예측: 값이 있는 최근 30개(ML 모델은 120개)로 학습, 마지막 실제값에서 이어 그린다
         const pts = pointsOf(metal);
-        const trainData = pts.slice(-30).map(p => p.price);
+        const trainData = pts.slice(ML_MODELS.includes(mdType) ? -ML_TRAIN_POINTS : -30).map(p => p.price);
         if (trainData.length === 0) return;
         const forecastedVals = getForecast(trainData, mdType, FUTURE_DAYS);
         const predD = Array(trendLabels.length).fill(null);
