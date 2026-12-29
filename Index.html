@@ -241,7 +241,41 @@
     let allDatesArray = [];
     let activeMetals = new Set();
     const RATE_KEY = '환율(KRW/USD)';
-    const RATE_AXIS = { min: 1000, max: 2000 }; // 환율 축 고정 범위(원)
+    // 배경 환율 그래프는 눈금 없는 별도 축에 1200~1700원 고정 크기로 그린다
+    const RATE_BG_AXIS = { min: 1200, max: 1700 };
+
+    // 보이는 구간 환율의 최대·중간(최대와 최저의 가운데)·최저. 값이 없으면 null
+    function rateStats_(values) {
+      const v = (values || []).filter(x => typeof x === 'number' && Number.isFinite(x));
+      if (v.length === 0) return null;
+      const max = Math.max(...v), min = Math.min(...v);
+      return { max, mid: (max + min) / 2, min };
+    }
+
+    // 트렌드 차트 위에 환율 최대·중간·최저 위치를 점선과 값으로 표시 (options.plugins.rateMarkers.stats가 있을 때만)
+    const rateMarkerPlugin_ = {
+      id: 'rateMarkers',
+      afterDatasetsDraw(chart, args, opts) {
+        const stats = opts && opts.stats;
+        const scale = chart.scales && chart.scales.y_rate;
+        if (!stats || !scale) return;
+        const { ctx, chartArea } = chart;
+        const color = 'rgba(100, 116, 139, 0.9)';
+        ctx.save();
+        ctx.font = '11px sans-serif';
+        ctx.textAlign = 'right';
+        ctx.textBaseline = 'bottom';
+        [['최대', stats.max], ['중간', stats.mid], ['최저', stats.min]].forEach(([name, val]) => {
+          const y = Math.min(chartArea.bottom, Math.max(chartArea.top, scale.getPixelForValue(val)));
+          ctx.strokeStyle = color; ctx.lineWidth = 1; ctx.setLineDash([2, 3]);
+          ctx.beginPath(); ctx.moveTo(chartArea.left, y); ctx.lineTo(chartArea.right, y); ctx.stroke();
+          ctx.fillStyle = color;
+          ctx.fillText('환율 ' + name + ' ' + val.toLocaleString('ko-KR', { maximumFractionDigits: 1 }) + '₩', chartArea.right - 4, y - 2);
+        });
+        ctx.restore();
+      }
+    };
+    if (typeof Chart !== 'undefined') Chart.register(rateMarkerPlugin_);
     const THEME_STORAGE_KEY = 'lme_theme';
 
     const COLORS = {
@@ -744,7 +778,7 @@
       const scalesConfig = {
         x: { display: true, ticks: { maxTicksLimit: 12 } },
         y: { type: 'linear', display: true, position: 'left' },
-        y_rate: { type: 'linear', display: true, position: 'right', min: RATE_AXIS.min, max: RATE_AXIS.max, title: { display: true, text: RATE_KEY }, grid: { drawOnChartArea: false } }
+        y_rate: { type: 'linear', display: false, position: 'right', min: RATE_BG_AXIS.min, max: RATE_BG_AXIS.max }
       };
       if (needsDualAxis) scalesConfig.y1 = { type: 'linear', display: true, position: 'right', grid: { drawOnChartArea: false } };
 
@@ -757,7 +791,8 @@
           interaction: { mode: 'index', intersect: false },
           plugins: {
             legend: { position: 'bottom', labels: { usePointStyle: true, boxWidth: 8, filter: (item) => !item.text.includes('(예측)') } },
-            tooltip: { callbacks: { title: (items) => items[0].label } }
+            tooltip: { callbacks: { title: (items) => items[0].label } },
+            rateMarkers: { stats: globalData[RATE_KEY] ? rateStats_(globalData[RATE_KEY].slice(startIdx)) : null }
           },
           scales: scalesConfig
         }

@@ -338,11 +338,27 @@ test('일일 연동: 주석 실패여도 5종은 저장, 오래 비었던 뒤 �
   assert.equal(mails.length, 0);
 });
 
-test('그래프: 환율 축은 1000~2000원으로 고정', () => {
+test('그래프: 배경 환율은 1200~1700 고정 크기의 숨은 축, 최대·중간·최저 표시', () => {
   const ctx = loadClient();
-  const axis = vm.runInContext('RATE_AXIS', ctx);
-  assert.equal(axis.min, 1000);
-  assert.equal(axis.max, 2000);
-  // 통합 트렌드 모니터 그래프의 환율 축이 이 범위를 쓴다
-  assert.match(appScript, /y_rate: \{[^}]*display: true[^}]*min: RATE_AXIS\.min, max: RATE_AXIS\.max/);
+  const axis = vm.runInContext('RATE_BG_AXIS', ctx);
+  assert.equal(axis.min, 1200);
+  assert.equal(axis.max, 1700);
+  assert.match(appScript, /y_rate: \{ type: 'linear', display: false, position: 'right', min: RATE_BG_AXIS\.min, max: RATE_BG_AXIS\.max \}/);
+  assert.doesNotMatch(appScript, /RATE_AXIS\b/);
+  const stats = ctx.rateStats_([1335.4, null, 1360, 1310, undefined]);
+  assert.deepEqual({ ...stats }, { max: 1360, mid: 1335, min: 1310 });
+  assert.equal(ctx.rateStats_([null, null]), null);
+  assert.equal(ctx.rateStats_(undefined), null);
+  // 그리기: y_rate 축 위치에 점선 3개와 값 3개를 쓴다
+  const texts = [];
+  const fake = { save() {}, restore() {}, beginPath() {}, moveTo() {}, lineTo() {}, stroke() {}, setLineDash() {}, fillText: (t) => texts.push(t) };
+  const chart = { ctx: fake, chartArea: { left: 0, right: 100, top: 0, bottom: 100 }, scales: { y_rate: { getPixelForValue: (v) => 1700 - v } } };
+  vm.runInContext('rateMarkerPlugin_', ctx).afterDatasetsDraw(chart, {}, { stats });
+  assert.equal(texts.length, 3);
+  assert.ok(texts[0].includes('최대') && texts[0].includes('1,360'));
+  assert.ok(texts[1].includes('중간') && texts[1].includes('1,335'));
+  assert.ok(texts[2].includes('최저') && texts[2].includes('1,310'));
+  // 통계가 없으면 아무것도 그리지 않는다
+  vm.runInContext('rateMarkerPlugin_', ctx).afterDatasetsDraw(chart, {}, { stats: null });
+  assert.equal(texts.length, 3);
 });
