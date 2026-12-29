@@ -362,3 +362,28 @@ test('그래프: 배경 환율은 1200~1700 고정 크기의 숨은 축, 최대�
   vm.runInContext('rateMarkerPlugin_', ctx).afterDatasetsDraw(chart, {}, { stats: null });
   assert.equal(texts.length, 3);
 });
+
+test('그래프: 조회 기간은 달력 기준 1·3·6개월·전체·직접 입력(개월)', () => {
+  assert.match(indexHtml, /<option value="1" selected>최근 1개월<\/option>/);
+  assert.match(indexHtml, /<option value="3">최근 3개월<\/option>/);
+  assert.match(indexHtml, /<option value="6">최근 6개월<\/option>/);
+  assert.match(indexHtml, /<option value="custom">기타 \(직접 입력\)<\/option>/);
+  assert.match(indexHtml, /id="trendRangeCustom" type="number"/);
+  assert.doesNotMatch(indexHtml, /최근 2주|최근 2개월/);
+  const ctx = loadClient();
+  const dates = ['2026-06-30', '2026-09-28', '2026-09-29', '2026-11-27', '2026-11-30', '2026-12-28'];
+  assert.equal(ctx.rangeStartIdx_(dates, 0), 0);
+  assert.equal(ctx.rangeStartIdx_(dates, 1), 4);   // 11-28 이후 → 11-30
+  assert.equal(ctx.rangeStartIdx_(dates, 3), 1);   // 컷 09-28, 같은 날 포함
+  assert.equal(ctx.rangeStartIdx_(dates, 120), 0);
+  assert.equal(ctx.rangeStartIdx_(['2026-03-31', '2026-03-02', '2026-03-31'].sort(), 1), 0); // 2월 말일 컷
+  assert.equal(ctx.rangeStartIdx_(['2026-12-01', '2026-12-28'], 1), 0); // 최소 2개 점
+  // 직접 입력: 범위 밖 값은 1~120으로
+  const vals = { trendRange: 'custom', trendRangeCustom: '0' };
+  ctx.document.getElementById = (id) => ({ value: vals[id] });
+  assert.equal(ctx.trendRangeMonths_(), 1);
+  vals.trendRangeCustom = '999'; assert.equal(ctx.trendRangeMonths_(), 120);
+  vals.trendRangeCustom = '9'; assert.equal(ctx.trendRangeMonths_(), 9);
+  vals.trendRange = '6'; assert.equal(ctx.trendRangeMonths_(), 6);
+  vals.trendRange = '0'; assert.equal(ctx.trendRangeMonths_(), 0);
+});
