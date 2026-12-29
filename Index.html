@@ -162,19 +162,19 @@
               <!-- 예측 모델 및 기간 선택 콤보박스 -->
               <div class="flex flex-wrap gap-2">
                 <select id="forecastModel" aria-label="예측 모델" onchange="drawTrendChart()" class="bg-t_card text-t_main border border-t_border rounded-lg px-2 py-1.5 outline-none cursor-pointer text-sm shadow-sm font-medium">
-                  <option value="lr" selected>선형 회귀 (Linear Reg)</option>
+                  <option value="lr">선형 회귀 (Linear Reg)</option>
                   <option value="ma">적응형 이동평균 (Moving Avg)</option>
                   <option value="des">이중 지수평활 (Double Exp)</option>
                   <option value="tes">삼중 지수평활 (Triple Exp)</option>
                   <optgroup label="ML 기반 (최근 120일 학습)">
-                    <option value="ridge">릿지 자기회귀 (Ridge AR)</option>
+                    <option value="ridge" selected>릿지 자기회귀 (Ridge AR)</option>
                     <option value="knn">k-최근접 패턴 (k-NN)</option>
                     <option value="krr">커널 릿지 (Kernel Ridge, RBF)</option>
                   </optgroup>
                 </select>
                 <select id="trendRange" aria-label="조회 기간" onchange="onTrendRangeChange()" class="bg-t_card text-t_main border border-t_border rounded-lg px-2 py-1.5 outline-none cursor-pointer text-sm shadow-sm font-medium">
-                  <option value="1" selected>최근 1개월</option>
-                  <option value="3">최근 3개월</option>
+                  <option value="1">최근 1개월</option>
+                  <option value="3" selected>최근 3개월</option>
                   <option value="6">최근 6개월</option>
                   <option value="0">전체 기록</option>
                   <option value="custom">기타 (직접 입력)</option>

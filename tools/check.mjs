@@ -364,8 +364,8 @@ test('그래프: 배경 환율은 1200~1700 고정 크기의 숨은 축, 최대�
 });
 
 test('그래프: 조회 기간은 달력 기준 1·3·6개월·전체·직접 입력(개월)', () => {
-  assert.match(indexHtml, /<option value="1" selected>최근 1개월<\/option>/);
-  assert.match(indexHtml, /<option value="3">최근 3개월<\/option>/);
+  assert.match(indexHtml, /<option value="1">최근 1개월<\/option>/);
+  assert.match(indexHtml, /<option value="3" selected>최근 3개월<\/option>/);
   assert.match(indexHtml, /<option value="6">최근 6개월<\/option>/);
   assert.match(indexHtml, /<option value="custom">기타 \(직접 입력\)<\/option>/);
   assert.match(indexHtml, /id="trendRangeCustom" type="number"/);
@@ -386,4 +386,11 @@ test('그래프: 조회 기간은 달력 기준 1·3·6개월·전체·직접 �
   vals.trendRangeCustom = '9'; assert.equal(ctx.trendRangeMonths_(), 9);
   vals.trendRange = '6'; assert.equal(ctx.trendRangeMonths_(), 6);
   vals.trendRange = '0'; assert.equal(ctx.trendRangeMonths_(), 0);
+});
+
+test('그래프: 통합 트렌드 모니터 기본값은 릿지 자기회귀·최근 3개월', () => {
+  const sel = (id) => indexHtml.match(new RegExp('<select id="' + id + '"[\\s\\S]*?</select>'))[0];
+  const picked = (id) => [...sel(id).matchAll(/<option value="([^"]+)" selected>/g)].map(m => m[1]);
+  assert.deepEqual(picked('forecastModel'), ['ridge']);
+  assert.deepEqual(picked('trendRange'), ['3']);
 });
